@@ -1,9 +1,32 @@
-# Mind Diary
+<p align="center"><img src="screens/minddiary-icon.svg" width="96" height="96" alt="Mind Diary icon"></p>
 
-Mind Diary for Android: a private CBT thought diary.
+<h1 align="center">Mind Diary</h1>
 
-**Download and details:** https://torusapps.com/minddiary/
+<p align="center"><b>Private CBT thought diary.</b><br>A free Android app. No adverts, no tracking, no internet access.</p>
 
-This repository holds the release files. The source code is private.
+<p align="center"><a href="https://torusapps.com/minddiary/"><b>Download Mind Diary APK</b></a> &nbsp;·&nbsp; <a href="https://torusapps.com/apps/">All Torus apps</a> &nbsp;·&nbsp; <a href="https://torusapps.com/minddiary/privacy/">Privacy policy</a></p>
 
-Developed by Jonathan Jackson.
+<p align="center"><img src="screens/minddiary-1.webp" width="220" alt="Mind Diary screen 1"> <img src="screens/minddiary-2.webp" width="220" alt="Mind Diary screen 2"> <img src="screens/minddiary-3.webp" width="220" alt="Mind Diary screen 3"></p>
+
+## About Mind Diary
+
+Mind Diary is a private CBT thought diary: catch a thought in seconds, write a full thought record, weigh the evidence, and check what really happened to the things you feared. Everything stays on the phone, encrypted. No internet permission.
+
+## Download the Mind Diary APK
+
+- **Official download:** [torusapps.com/minddiary](https://torusapps.com/minddiary/), with the app's screens, release notes and privacy X-ray.
+- **From GitHub:** the APK is attached to each release on the [Releases page](https://github.com/CustomGPTer/minddiary/releases).
+- **Needs:** Android 10 or later. **Works on:** phones, tablets, foldables.
+- **Updates:** the free [Torus Apps](https://torusapps.com/torusapps/) app installs every Torus app and keeps them up to date.
+
+## Privacy
+
+| Adverts | Trackers | Internet access |
+| :---: | :---: | :---: |
+| None | None | No |
+
+Full details: [privacy policy](https://torusapps.com/minddiary/privacy/) and [terms of use](https://torusapps.com/minddiary/terms/).
+
+---
+
+Mind Diary is developed by Jonathan Jackson and is one of the free Android apps at [Torus Apps](https://torusapps.com/), all with no adverts and no tracking. Questions: [hello@torusapps.com](mailto:hello@torusapps.com).

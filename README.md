@@ -12,6 +12,24 @@
 
 Mind Diary is a private CBT thought diary: catch a thought in seconds, write a full thought record, weigh the evidence, and check what really happened to the things you feared. Everything stays on the phone, encrypted. No internet permission.
 
+### Writing
+
+- **Three ways to write:** Quick thought, Thought record, or a Deep dive with every step.
+- **Feelings wheel and body map:** Find the word for a feeling and where you feel it, then rate it.
+- **Thinking traps:** Twelve common traps, with suggestions as you type.
+
+### Seeing the truth
+
+- **What really happened:** Fears you wrote down are checked on a date you pick.
+- **Honest insights:** Wins first, then patterns, before-and-after ratings and the thoughts that helped most.
+- **Coping cards and wins:** Your own fairer thoughts and everything you've got through, in one place.
+
+### Support
+
+- **Ten short lessons:** The ideas behind CBT in plain words, with one small thing to try.
+- **Weekly questions:** Optional PHQ-9 and GAD-7, off unless you turn them on.
+- **Report for your therapist:** A clear PDF made on the phone, with the entries you choose.
+
 ## Download the Mind Diary APK
 
 - **Official download:** [torusapps.com/minddiary](https://torusapps.com/minddiary/), with the app's screens, release notes and privacy X-ray.

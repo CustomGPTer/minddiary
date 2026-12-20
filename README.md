@@ -8,6 +8,29 @@
 
 <p align="center"><img src="screens/minddiary-1.webp" width="220" alt="Mind Diary screen 1"> <img src="screens/minddiary-2.webp" width="220" alt="Mind Diary screen 2"> <img src="screens/minddiary-3.webp" width="220" alt="Mind Diary screen 3"></p>
 
+## Open source
+
+Mind Diary is free and open source under the [GNU GPL version 3](LICENSE), with the additional terms in [NOTICE](NOTICE). Anyone can read the code, check what it does and build it themselves.
+
+- **Source code:** the [`MindDiary/`](MindDiary/) folder.
+- **How it is secured:** [SECURITY.md](SECURITY.md) explains what it protects against and how.
+- **Every release is checked:** the [Verify release](../../actions/workflows/verify.yml) workflow builds Mind Diary from this code and confirms the published APK matches it file for file (apart from its signature).
+- **Forks are welcome,** but they must keep the credit "Based on Mind Diary by Jonathan Jackson – torusapps.com" in their About screen, use their own name and icon, and stay under GPL-3.0.
+- **Questions and ideas:** [Torus Apps community](https://github.com/CustomGPTer/torus-community/discussions).
+
+### Build it yourself
+
+JDK 21 and the Android SDK:
+
+```
+cd MindDiary
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+./gradlew :app:assembleRelease
+python3 ../.github/verify_apk.py MindDiary.apk app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+Without the signing files the build is left unsigned. The last line compares your build with an APK downloaded from torusapps.com or the Releases page.
+
 ## About Mind Diary
 
 Mind Diary is a private CBT thought diary: catch a thought in seconds, write a full thought record, weigh the evidence, and check what really happened to the things you feared. Everything stays on the phone, encrypted. No internet permission.

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Mind Diary</string>
+    <string name="label_minddiary">Mind Diary</string>
+    <string name="label_diary">Diary</string>
+    <string name="label_journal">Journal</string>
+    <string name="label_notes">Notes</string>
+    <string name="label_thoughts">Thoughts</string>
+    <string name="label_daily">Daily</string>
+    <string name="widget_label">Write it down</string>
+    <string name="widget_quick">Quick thought</string>
+    <string name="widget_record">Thought record</string>
+    <string name="widget_desc">Start a quick thought or a thought record in one tap</string>
+</resources>

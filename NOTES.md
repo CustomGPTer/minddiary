@@ -1,9 +1,8 @@
-Mind Diary 1.0.1
+Mind Diary 1.0.2
 
-- Works on every supported phone: fixes a crash on Android 10 to 13.
-- "Better than I feared" now asks how bad it really was, so the fears figures use your real ratings.
-- Evidence you've typed is kept when you move on, and editing an entry warns before losing changes.
-- The therapist report flows long entries over pages and leaves out anything you untick.
-- Clearer wording throughout, and safer saving: the diary is never written unencrypted.
+New
+- Mind Diary is now open source under the GNU GPL version 3. Anyone can read the code, check what it does and build it themselves: github.com/CustomGPTer/minddiary
+- Settings has an "Open source (GPL-3.0)" row that opens the source code and licence, and a credit line.
+- Each release is now checked automatically against the published source, file for file.
 
-Details and downloads: https://torusapps.com/minddiary/
+Nothing else has changed. Install over your current Mind Diary to keep everything.

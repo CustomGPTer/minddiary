@@ -85,12 +85,22 @@ data class Entry(
 ) {
     /** The strongest feeling before writing, 0..10. */
     val peakBefore: Int? get() = feelings.maxOfOrNull { it.before }
-    /** Average fall in feeling strength after the Deep Dive, in points (positive = eased). */
+    /**
+     * Average change for the better after the Deep Dive, in points (positive = better). A difficult feeling
+     * getting weaker is better; a pleasant one (hopeful, calm, proud…) getting stronger is better, so a fall
+     * in hope never counts as progress.
+     */
     val shift: Float? get() {
         val rated = feelings.filter { it.after != null }
         if (rated.isEmpty()) return null
-        return rated.map { (it.before - it.after!!).toFloat() }.average().toFloat()
+        return rated.map { f ->
+            val change = (f.before - f.after!!).toFloat()
+            if (uk.jj.minddiary.logic.Wheel.isPleasant(f.family)) -change else change
+        }.average().toFloat()
     }
+
+    /** The difficult feelings only (those that ease when things get better), for "eased from … to …". */
+    val difficultRated: List<Feeling> get() = feelings.filter { it.after != null && !uk.jj.minddiary.logic.Wheel.isPleasant(it.family) }
     val beliefShift: Int? get() = if (beliefBefore != null && beliefAfter != null) beliefBefore - beliefAfter else null
     val headline: String get() = hotThought.ifBlank { thoughts }.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 

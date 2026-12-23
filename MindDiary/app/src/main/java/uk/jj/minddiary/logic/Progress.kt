@@ -36,9 +36,12 @@ object Wins {
             }
             val sh = e.shift
             if (sh != null && sh >= 2f) {
-                val rated = e.feelings.filter { it.after != null }
-                val before = rated.map { it.before }.average(); val after = rated.map { it.after!! }.average()
-                out += Item("e${e.id}", e.time, Type.EASED, "Eased from ${Insights.fmt1(before.toFloat())} to ${Insights.fmt1(after.toFloat())}", e.headline.ifBlank { "Deep dive" }, e.id)
+                val hard = e.difficultRated
+                val title = if (hard.isNotEmpty()) {
+                    val before = hard.map { it.before }.average(); val after = hard.map { it.after!! }.average()
+                    "Eased from ${Insights.fmt1(before.toFloat())} to ${Insights.fmt1(after.toFloat())}"
+                } else "Felt better by ${Insights.fmt1(sh)} points"
+                out += Item("e${e.id}", e.time, Type.EASED, title, e.headline.ifBlank { "Deep dive" }, e.id)
             }
             if (e.helpful.isNotBlank() && e.helpfulDoneAt > 0) out += Item("a${e.id}", e.helpfulDoneAt, Type.ACTION, e.helpful, "One helpful thing, done", e.id)
             val peak = e.peakBefore

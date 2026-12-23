@@ -53,14 +53,25 @@ import uk.jj.minddiary.logic.Body
 import uk.jj.minddiary.logic.Dates
 import uk.jj.minddiary.logic.Traps
 
+/** Everything an entry can be found by: the words written and the labels picked (where, body, feelings, traps). */
+internal fun searchText(e: uk.jj.minddiary.data.Entry): String = listOf(
+    e.allText(),
+    e.feelings.joinToString(" ") { it.word },
+    e.where.joinToString(" "),
+    e.body.joinToString(" ") { uk.jj.minddiary.logic.Body.name(it) },
+    e.sensations.joinToString(" "),
+    e.urges.joinToString(" "),
+    e.traps.joinToString(" ") { uk.jj.minddiary.logic.Traps.name(it) },
+).joinToString("\n")
+
 @Composable
 fun DiaryScreen(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
     val entries by store.entries.collectAsState()
     val now = platform.now()
-    var filter by remember { mutableIntStateOf(0) }
-    var searching by remember { mutableStateOf(false) }
-    var q by remember { mutableStateOf("") }
+    var filter by nav::diaryFilter
+    var searching by nav::diarySearching
+    var q by nav::diaryQuery
     val filters = listOf("All", "Quick", "Records", "Deep dives", "Predictions")
     val shown = entries.filter { e ->
         when (filter) {
@@ -70,7 +81,7 @@ fun DiaryScreen(store: Store, platform: Platform, nav: Nav) {
             4 -> e.prediction != null
             else -> true
         }
-    }.filter { e -> q.isBlank() || e.allText().contains(q.trim(), ignoreCase = true) || e.feelings.any { it.word.contains(q.trim(), ignoreCase = true) } }
+    }.filter { e -> q.isBlank() || searchText(e).contains(q.trim(), ignoreCase = true) }
     val grouped = shown.groupBy { Dates.dayLabel(it.time, now) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -89,7 +100,7 @@ fun DiaryScreen(store: Store, platform: Platform, nav: Nav) {
             }
         } else if (shown.isEmpty()) {
             Text("Nothing matches.", style = Type.body, color = p.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp))
-        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+        } else LazyColumn(Modifier.fillMaxSize(), state = nav.diaryList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             grouped.forEach { (day, list) ->
                 item(key = "h_$day") { SectionLabel(day) }
                 items(list, key = { it.id }) { e -> EntryCard(e, now, Modifier.padding(bottom = 10.dp)) { nav.go(Route.Detail(e.id)) } }
@@ -112,7 +123,7 @@ fun DetailScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text("${Dates.dayLabel(e.time, now)} at ${Dates.clock(e.time)}", style = Type.small, color = p.inkSoft)
-            if (e.where.isNotEmpty()) { Gap(8.dp); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { e.where.forEach { Pill(it) } } }
+            if (e.where.isNotEmpty()) { Gap(8.dp); ChipFlow { e.where.forEach { Pill(it) } } }
             if (e.situation.isNotBlank()) Section("Situation") { Text(e.situation, style = Type.body, color = p.ink) }
             if (e.thoughts.isNotBlank()) Section("Thoughts") {
                 Text(e.thoughts, style = Type.body, color = p.ink)
@@ -179,12 +190,16 @@ fun DetailScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
             Gap(24.dp)
         }
     }
-    if (confirm) AlertDialog(
+    if (confirm && !LocalLocked.current) AlertDialog(
         onDismissRequest = { confirm = false }, containerColor = p.surface,
         icon = { Icon(Icons.Outlined.DeleteOutline, null, tint = p.danger) },
         title = { Text("Delete this entry?", style = Type.heading, color = p.ink) },
-        text = { Text("It will be removed from this phone for good.", style = Type.body, color = p.inkSoft) },
-        confirmButton = { TextButtonCalm("Delete", color = p.danger) { confirm = false; store.deleteEntry(e.id); nav.back() } },
+        text = { Text("It will be removed from this phone for good, with any coping card still in its words.", style = Type.body, color = p.inkSoft) },
+        confirmButton = { TextButtonCalm("Delete", color = p.danger) {
+            confirm = false; store.deleteEntry(e.id)
+            if (!store.flush()) platform.toast("Deleted here, but the change couldn't be written to storage yet. It will be tried again.")
+            nav.back()
+        } },
         dismissButton = { TextButtonCalm("Keep it", color = p.ink) { confirm = false } },
     )
 }

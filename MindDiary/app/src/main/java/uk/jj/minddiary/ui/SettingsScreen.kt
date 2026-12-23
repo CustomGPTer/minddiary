@@ -100,7 +100,7 @@ fun SettingsScreen(store: Store, platform: Platform, nav: Nav) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Palette, null, tint = p.ink); Spacer(Modifier.width(14.dp))
                     Text("Accent colour", style = Type.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                    Text(Accents[s.accent].name, style = Type.small, color = p.inkSoft)
+                    Text(Accents[s.accent.coerceIn(0, Accents.lastIndex)].name, style = Type.small, color = p.inkSoft)
                 }
                 Gap(12.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -203,13 +203,13 @@ fun SettingsScreen(store: Store, platform: Platform, nav: Nav) {
         }
     }
 
-    if (confirmClear > 0) AlertDialog(
+    if (confirmClear > 0 && !LocalLocked.current) AlertDialog(
         onDismissRequest = { confirmClear = 0 },
         containerColor = p.surface,
         title = { Text(if (confirmClear == 1) "Delete everything?" else "Are you sure?", style = Type.heading, color = p.ink) },
         text = { Text(if (confirmClear == 1) "Every entry, rating, coping card, win and questionnaire will be deleted from this phone. Your settings stay." else "This really can't be undone.", style = Type.body, color = p.inkSoft) },
         confirmButton = { TextButtonCalm(if (confirmClear == 1) "Continue" else "Delete everything", color = p.danger) {
-            if (confirmClear == 1) confirmClear = 2 else { store.clearAll(); confirmClear = 0; nav.home() }
+            if (confirmClear == 1) confirmClear = 2 else { store.clearAll(); platform.clearShared(); confirmClear = 0; nav.home() }
         } },
         dismissButton = { TextButtonCalm("Keep my diary") { confirmClear = 0 } },
     )
@@ -279,7 +279,7 @@ fun AppIconScreen(store: Store, platform: Platform, nav: Nav) {
             }
         }
     }
-    if (confirm) AlertDialog(
+    if (confirm && !LocalLocked.current) AlertDialog(
         onDismissRequest = { confirm = false },
         containerColor = p.surface,
         title = { Text("Change your home-screen icon?", style = Type.heading, color = p.ink) },
@@ -305,7 +305,7 @@ fun LockSetupScreen(store: Store, platform: Platform, nav: Nav) {
     val canBio = remember { platform.canUseBiometric() }
     Column(Modifier.fillMaxSize()) {
         TopBar("App lock", onBack = { nav.back() })
-        Column(Modifier.weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Gap(10.dp)
             Text(if (first == null) "Choose a 4 to 6 digit PIN" else "Enter it again to confirm", style = Type.heading, color = p.ink, textAlign = TextAlign.Center)
             Gap(6.dp)

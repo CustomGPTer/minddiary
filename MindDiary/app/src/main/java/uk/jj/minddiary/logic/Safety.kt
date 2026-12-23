@@ -14,7 +14,8 @@ import java.time.ZoneId
 object CrisisPhrases {
 
     private val patterns: List<Regex> = listOf(
-        "suicide", "suicidal", "kms",
+        // "kms" as in the slang, not a distance ("I walked 5 kms").
+        "suicide", "suicidal", "(?<![0-9])(?<![0-9] )kms",
         "kill(ing)? my ?self", "end(ing)? my (own )?life", "end(ing)? it all", "take my (own )?life",
         "end it(?! with| between| for (the|my|our) (relationship|friendship|contract|tenancy))(\\s*(now|tonight|today|soon))?\\s*([.!]|$)",
         "end it now", "end it tonight",
@@ -22,10 +23,11 @@ object CrisisPhrases {
         "better off without me", "(do not|don't|dont) want to (be here|be alive|live|wake up)( any ?more)?",
         "no (reason|point) (to|in) (live|living|being alive|going on)", "not worth living",
         "(hurt|harm|cut|cutting|hurting|harming) my ?self", "self[- ]?harm(ing)?",
-        "overdose", "(can't|cant|cannot|can not) go on", "no way out",
+        "overdos(e|ed|ing)", "(can't|cant|cannot|can not) go on", "no way out",
         "not be here any ?more", "disappear for ?ever", "say goodbye for ?ever", "goodbye for ?ever",
-        "(planning|plan) to (end|take) (it|my life)",
-    ).map { Regex("(^|[^a-z])(?:$it)", RegexOption.IGNORE_CASE) }
+        "(planning|plan) to (end|take) my (own )?life",
+        // Whole words at both ends: "want to die" must not match "want to diet", nor "plan to take it" match "take it easy".
+    ).map { Regex("(^|[^a-z])(?:$it)(?![a-z])", RegexOption.IGNORE_CASE) }
 
     fun normalise(text: String): String = text
         .lowercase()

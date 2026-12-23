@@ -321,7 +321,7 @@ fun SavedScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
                 Kind.DEEP -> {
                     val sh = e.shift
                     when {
-                        sh != null && sh >= 0.5f -> "Your feelings eased." to "Taking the thought to court made a real difference."
+                        sh != null && sh >= 0.5f -> "Your feelings shifted for the better." to "Taking the thought to court made a real difference."
                         else -> "Well done for working it through." to "Feelings don't always shift straight away. Each time you test a thought, the skill grows."
                     }
                 }

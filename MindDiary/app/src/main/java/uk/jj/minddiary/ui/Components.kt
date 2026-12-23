@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -69,7 +71,7 @@ fun Screen(content: @Composable ColumnScope.() -> Unit) {
 fun TopBar(title: String, onBack: (() -> Unit)?, closeIcon: ImageVector? = null, actions: @Composable RowScope.() -> Unit = {}) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -77,7 +79,8 @@ fun TopBar(title: String, onBack: (() -> Unit)?, closeIcon: ImageVector? = null,
                 Icon(closeIcon ?: Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = p.ink)
             }
         }
-        Text(title, style = Type.bar, color = p.ink, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1)
+        // Two lines if needed, so a long title is never cut off on a narrow phone or with large text.
+        Text(title, style = Type.bar, color = p.ink, modifier = Modifier.weight(1f).padding(vertical = 6.dp), textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Row(Modifier.width(48.dp), horizontalArrangement = Arrangement.End, content = actions)
     }
 }
@@ -167,11 +170,12 @@ fun SelectChip(text: String, selected: Boolean, modifier: Modifier = Modifier, t
     val p = LocalPalette.current
     val c = tint ?: p.ink
     val bg by animateColorAsState(if (selected) c else p.surface, tween(180), label = "chip")
-    val fg by animateColorAsState(if (selected) (if (tint != null) Color.White else p.onInk) else p.ink, tween(180), label = "chipfg")
+    // Text on a coloured chip is whichever of white or dark reads more clearly on that colour.
+    val fg by animateColorAsState(if (selected) (if (tint != null) readableOn(c) else p.onInk) else p.ink, tween(180), label = "chipfg")
     Row(
         modifier.height(44.dp).clip(CircleShape).background(bg)
             .border(1.dp, if (selected) c else p.line, CircleShape)
-            .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 16.dp),
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() }).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected) { Icon(Icons.Outlined.Check, null, tint = fg, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }

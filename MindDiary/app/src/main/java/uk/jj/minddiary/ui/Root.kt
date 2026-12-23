@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
@@ -48,10 +49,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import uk.jj.minddiary.data.Kind
 import uk.jj.minddiary.data.Store
@@ -73,6 +76,8 @@ interface Platform {
     /** Lets the person pick a file and returns its bytes. */
     fun openDocument(onBytes: (ByteArray?) -> Unit) { onBytes(null) }
     fun scheduleReminders() {}
+    /** Removes reports kept for apps they were shared with. */
+    fun clearShared() {}
     val versionName: String
 }
 
@@ -107,6 +112,11 @@ sealed interface Route {
 open class Nav {
     val stack = mutableStateListOf<Route>(Route.Tabs)
     var tab by mutableIntStateOf(0)
+    /** The Diary tab's search, filter and place in the list, kept while an entry is open and on return. */
+    var diaryFilter by mutableIntStateOf(0)
+    var diarySearching by mutableStateOf(false)
+    var diaryQuery by mutableStateOf("")
+    val diaryList = androidx.compose.foundation.lazy.LazyListState()
     /** The support card, shown straight away when crisis words are written. */
     var support by mutableStateOf(false)
     val top get() = stack.last()
@@ -120,6 +130,9 @@ open class Nav {
 
 class LockGate { var locked by mutableStateOf(false) }
 
+/** True while the app lock covers the diary. Dialogs check it so nothing pops up over the lock screen. */
+val LocalLocked = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 fun MindDiaryRoot(
     store: Store,
@@ -129,26 +142,41 @@ fun MindDiaryRoot(
     showSplash: Boolean = true,
 ) {
     val settings by store.settings.collectAsState()
+    val openFailed by store.openFailed.collectAsState()
     var splash by rememberSaveable { mutableStateOf(showSplash) }
     MDTheme(settings.theme, settings.accent, settings.reduceMotion) {
         val p = LocalPalette.current
+        val locked = gate.locked && settings.lockEnabled
+        // The diary is only built once it has been unlocked. After that the lock covers it rather than
+        // replacing it, so a half-written entry, questionnaire or report choice is still there afterwards.
+        var opened by remember { mutableStateOf(false) }
+        if (!locked && !splash && settings.onboarded) opened = true
         Box(Modifier.fillMaxSize().background(p.bg)) {
             when {
+                openFailed -> OpenFailedScreen(store)
                 splash -> OpeningScreen(settings.appTitle) { splash = false }
                 !settings.onboarded -> Onboarding(store, platform)
-                gate.locked && settings.lockEnabled -> LockScreen(settings, platform) { gate.locked = false }
                 else -> {
-                    BackHandler(enabled = !nav.support && (nav.stack.size > 1 || nav.tab != 0)) { nav.back() }
-                    AnimatedContent(
-                        targetState = nav.top,
-                        transitionSpec = {
-                            (fadeIn(tween(260)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith fadeOut(tween(160))
-                        },
-                        label = "route",
-                    ) { route -> RouteContent(route, store, platform, nav) }
+                    if (opened) {
+                        Box(Modifier.fillMaxSize().then(if (locked) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier)) {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalLocked provides locked) {
+                                BackHandler(enabled = !locked && !nav.support && (nav.stack.size > 1 || nav.tab != 0)) { nav.back() }
+                                AnimatedContent(
+                                    targetState = nav.top,
+                                    transitionSpec = {
+                                        if (settings.reduceMotion) fadeIn(tween(120)) togetherWith fadeOut(tween(80))
+                                        else (fadeIn(tween(260)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith fadeOut(tween(160))
+                                    },
+                                    label = "route",
+                                ) { route -> RouteContent(route, store, platform, nav) }
+                            }
+                        }
+                    }
+                    if (locked) LockScreen(settings, platform) { gate.locked = false }
                 }
             }
-            AnimatedVisibility(nav.support, enter = fadeIn(tween(220)) + slideInVertically(tween(320)) { it / 10 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 10 }) {
+            // What the person wrote stays behind the lock: the support card never shows over it.
+            AnimatedVisibility(nav.support && !locked, enter = fadeIn(tween(220)) + slideInVertically(tween(320)) { it / 10 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 10 }) {
                 BackHandler { nav.support = false }
                 SupportSheet(platform) { nav.support = false }
             }
@@ -227,4 +255,39 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, i
         }
         Text(label, style = Type.small.copy(fontSize = Type.small.fontSize * 0.9f), color = if (selected) p.ink else p.inkSoft)
     }
+}
+
+
+/**
+ * Shown when the diary is on the phone but could not be read just now. It is never treated as a new diary:
+ * nothing is written until it opens, or until the person chooses to start again (the old file is kept).
+ */
+@Composable
+private fun OpenFailedScreen(store: Store) {
+    val p = LocalPalette.current
+    var tried by remember { mutableIntStateOf(0) }
+    var confirm by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().padding(28.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        Text("Your diary couldn't be opened just now", style = Type.title, color = p.ink)
+        Gap(12.dp)
+        Text(
+            "Your entries are still on this phone and nothing has been changed. This can happen for a moment after the phone " +
+                "restarts or an update. Try again in a little while." + (if (tried > 0) "\n\nIt still couldn't be opened. If this keeps happening, restore a backup from Settings once it opens, or start again below." else ""),
+            style = Type.body, color = p.inkSoft,
+        )
+        Gap(24.dp)
+        PrimaryButton("Try again", Modifier.fillMaxWidth()) { if (!store.retryOpen()) tried++ }
+        Gap(12.dp)
+        SecondaryButton("Start a new diary", Modifier.fillMaxWidth()) { confirm = true }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Start a new diary?") },
+        text = { Text("The diary that couldn't be opened stays on the phone as a separate file; it isn't deleted. The new diary starts empty.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirm = false; store.startAfresh() }) { Text("Start new") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
 }

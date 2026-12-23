@@ -65,7 +65,7 @@ fun Field(
         singleLine = single,
         shape = RoundedCornerShape(20.dp),
         textStyle = Type.body.copy(color = p.ink),
-        placeholder = { Text(placeholder, style = Type.body, color = p.inkFaint) },
+        placeholder = { Text(placeholder, style = Type.body, color = p.inkSoft) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = p.accent, unfocusedBorderColor = p.line, cursorColor = p.accent,

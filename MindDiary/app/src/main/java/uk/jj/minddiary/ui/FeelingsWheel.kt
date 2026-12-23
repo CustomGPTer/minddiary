@@ -27,8 +27,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -39,6 +42,23 @@ import uk.jj.minddiary.logic.Wheel
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.hypot
+
+/** WCAG contrast ratio between two opaque colours. */
+fun contrast(a: Color, b: Color): Float {
+    val la = a.luminance() + 0.05f; val lb = b.luminance() + 0.05f
+    return if (la > lb) la / lb else lb / la
+}
+
+/** A colour drawn at [alpha] over [base], as it is actually seen. */
+fun over(c: Color, alpha: Float, base: Color): Color = Color(
+    red = c.red * alpha + base.red * (1 - alpha), green = c.green * alpha + base.green * (1 - alpha), blue = c.blue * alpha + base.blue * (1 - alpha),
+)
+
+/** White or near-black text, whichever reads more clearly on [bg]. */
+fun readableOn(bg: Color): Color {
+    val darkInk = Color(0xFF221C28)
+    return if (contrast(Color.White, bg) >= contrast(darkInk, bg)) Color.White else darkInk
+}
 
 /** Colour of each feeling family, softened for dark mode. */
 fun familyColor(id: String, dark: Boolean): Color = when (id) {
@@ -70,9 +90,22 @@ fun FeelingsWheel(selected: Set<String>, onToggle: (word: String, family: String
 
     Canvas(
         modifier.fillMaxWidth().aspectRatio(1f).testTag("wheel")
-            .semantics { contentDescription = if (focus == null) "Feelings wheel: choose a family" else "Feelings wheel: ${Wheel.family(focus!!)?.name}" }
+            .semantics {
+                contentDescription = if (focus == null) "Feelings wheel: choose a family" else "Feelings wheel: ${Wheel.family(focus!!)?.name}"
+                // Every family and every word can be reached with TalkBack or a keyboard, not only by touching the drawing.
+                val f = focus
+                customActions = if (f == null) families.map { fam -> CustomAccessibilityAction("Open ${fam.name}") { focus = fam.id; true } }
+                else {
+                    val fam = Wheel.family(f)
+                    val words = fam?.leaves?.flatMap { listOf(it.word) + it.finer }.orEmpty()
+                    listOf(CustomAccessibilityAction("Back to all families") { focus = null; true }) +
+                        words.map { w -> CustomAccessibilityAction(if (w in sel) "Remove $w" else "Choose $w") { toggle(w, f); true } }
+                }
+            }
             .pointerInput(focus) {
                 detectTapGestures { pos ->
+                    // While the ring is still turning into place the words aren't where they will be: wait for it to settle.
+                    if (anim.value < 0.999f) return@detectTapGestures
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val r = size.width / 2f
                     val d = hypot(pos.x - c.x, pos.y - c.y) / r
@@ -116,7 +149,7 @@ fun FeelingsWheel(selected: Set<String>, onToggle: (word: String, family: String
                     val col = familyColor(fam.id, p.dark)
                     val chosen = fam.leaves.any { l -> l.word in sel || l.finer.any { it in sel } }
                     wedge(c, r * INNER, r, -90f + i * sweep, sweep, col.copy(alpha = (if (chosen) 0.95f else 0.78f) * t.coerceAtLeast(0.2f)), p.surface)
-                    label(measurer, fam.name, c, r * INNER, r, -90f + (i + 0.5f) * sweep, 15f, Color.White, radial = false, bold = true)
+                    label(measurer, fam.name, c, r * INNER, r, -90f + (i + 0.5f) * sweep, 15f, readableOn(over(col, if (chosen) 0.95f else 0.78f, p.surface)), radial = false, bold = true)
                     if (chosen) drawCircle(Color.White, r * 0.035f, polar(c, r * 0.9f, -90f + (i + 0.5f) * sweep))
                 }
                 drawCircle(p.surface, r * INNER - 2f, c)
@@ -130,18 +163,19 @@ fun FeelingsWheel(selected: Set<String>, onToggle: (word: String, family: String
                 fam.leaves.forEachIndexed { i, leaf ->
                     val on = leaf.word in sel
                     wedge(c, r * CENTRE, r * MIDDLE, -90f + i * sweep, sweep, col.copy(alpha = if (on) 1f else 0.72f), p.surface)
-                    label(measurer, leaf.word, c, r * CENTRE, r * MIDDLE, -90f + (i + 0.5f) * sweep, 13f, Color.White, radial = true, bold = on)
+                    label(measurer, leaf.word, c, r * CENTRE, r * MIDDLE, -90f + (i + 0.5f) * sweep, 13f, readableOn(over(col, if (on) 1f else 0.72f, p.surface)), radial = true, bold = on)
                 }
                 val words = fam.leaves.flatMap { it.finer }
                 val s2 = 360f / words.size
                 words.forEachIndexed { i, w ->
                     val on = w in sel
                     wedge(c, r * MIDDLE, r, -90f + i * s2, s2, col.copy(alpha = if (on) 0.95f else 0.38f), p.surface)
-                    label(measurer, w, c, r * MIDDLE, r, -90f + (i + 0.5f) * s2, 12.5f, if (on) Color.White else p.ink, radial = true, bold = on)
-                    if (on) drawCircle(Color.White, r * 0.022f, polar(c, r * 0.965f, -90f + (i + 0.5f) * s2))
+                    val outer = over(col, if (on) 0.95f else 0.38f, p.surface)
+                    label(measurer, w, c, r * MIDDLE, r, -90f + (i + 0.5f) * s2, 12.5f, if (on) readableOn(outer) else p.ink, radial = true, bold = on)
+                    if (on) drawCircle(readableOn(outer), r * 0.022f, polar(c, r * 0.965f, -90f + (i + 0.5f) * s2))
                 }
                 drawCircle(col, r * CENTRE - 2f, c)
-                centred(measurer, fam.name + "\n‹ all", c, TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.White, lineHeight = 16.sp))
+                centred(measurer, fam.name + "\n‹ all", c, TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = readableOn(col), lineHeight = 16.sp))
             }
         }
     }

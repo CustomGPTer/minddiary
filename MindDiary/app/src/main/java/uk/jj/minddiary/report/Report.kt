@@ -51,9 +51,17 @@ class PdfSink : PageSink {
     fun bytes(): ByteArray = ByteArrayOutputStream().also { doc.writeTo(it); doc.close() }.toByteArray()
 }
 
-class BitmapSink(private val scale: Float = 2f) : PageSink {
+/**
+ * Draws pages as pictures. With [only] set, just that page (counting from 1) is kept as a picture and the
+ * others are counted without keeping them, so a long report never needs a picture of every page at once.
+ */
+class BitmapSink(private val scale: Float = 2f, private val only: Int? = null) : PageSink {
     val pages = mutableListOf<Bitmap>()
+    var count = 0; private set
+    private val scratch by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     override fun begin(number: Int): Canvas {
+        count = number
+        if (only != null && number != only) return Canvas(scratch)
         val b = Bitmap.createBitmap((Report.W * scale).toInt(), (Report.H * scale).toInt(), Bitmap.Config.ARGB_8888)
         pages += b
         return Canvas(b).apply { drawColor(Color.WHITE); scale(scale, scale) }
@@ -202,10 +210,15 @@ class Report(private val serif: Typeface, private val sans: Typeface, private va
         sink = target
         page = 0
         val today = d(now)
-        val start = if (o.days != null) today.minusDays(o.days.toLong() - 1) else (data.entries.minOfOrNull { d(it.time) } ?: today)
+        // "All" starts at the earliest thing of any kind: an entry, a "right now" rating or a questionnaire.
+        val start = if (o.days != null) today.minusDays(o.days.toLong() - 1)
+            else (data.entries.map { it.time } + data.moods.map { it.time } + data.measures.map { it.time }).minOrNull()?.let { d(it) } ?: today
         fun inPeriod(t: Long) = !d(t).isBefore(start) && t <= now
-        val all = data.entries.filter { inPeriod(it.time) }.sortedBy { it.time }
-        val entries = all.filter { it.id !in o.excluded && (o.includeQuick || it.kind != Kind.QUICK) }
+        // Every part of the report, numbers and charts included, comes only from the entries the person chose.
+        // An entry left out adds nothing anywhere: not its words, its feelings, its ratings or its dates.
+        val entries = data.entries.filter { inPeriod(it.time) }.sortedBy { it.time }
+            .filter { it.id !in o.excluded && (o.includeQuick || it.kind != Kind.QUICK) }
+        val all = entries
         val moods = data.moods.filter { inPeriod(it.time) }
         val measures = data.measures.filter { inPeriod(it.time) }.sortedBy { it.time }
         footer = "CBT diary summary" + (if (o.name.isNotBlank()) " · ${o.name.trim()}" else "") + " · ${start.format(dayF)} to ${today.format(dayF)}"
@@ -256,15 +269,12 @@ class Report(private val serif: Typeface, private val sans: Typeface, private va
 
         if (r != null) {
             heading("Fears and what really happened", "${r.didntHappen} of ${r.checked} checked fears didn't happen or were better than feared. They felt ${r.avgLikelihood}% likely on average; ${r.actualRate}% came true (partly counts as half).")
-            // Only entries the person chose to include are quoted. The numbers above still count every fear checked.
-            val checked = all.filter { it.prediction?.checked == true && it.id !in o.excluded }
-            val left = r.checked - checked.size
-            if (left > 0) text("${Insights.plural(left, "fear")} from entries left out by choice ${if (left == 1) "is" else "are"} counted here but not shown.", paint(sans, 8.5f, FAINT))
+            val checked = all.filter { it.prediction?.checked == true }
             if (checked.isNotEmpty()) table(
                 listOf("Written", "The fear", "Felt likely", "Expected", "What happened", "Really", "Coped"),
                 listOf(0.11f, 0.33f, 0.1f, 0.1f, 0.16f, 0.1f, 0.1f),
                 checked.map { e -> val p = e.prediction!!
-                    listOf(d(e.time).format(shortF), p.text, "${p.likelihood}%", "${p.badness}/10", p.outcome!!.label,
+                    listOf(d(e.time).format(shortF), short(p.text), "${p.likelihood}%", "${p.badness}/10", p.outcome!!.label,
                         if (p.outcome == Outcome.NO) "—" else p.actualBadness?.let { "$it/10" } ?: "—", p.coped?.let { "$it/10" } ?: "—")
                 },
                 checked.map { e -> val good = e.prediction!!.outcome == Outcome.NO || e.prediction.outcome == Outcome.BETTER
@@ -309,24 +319,31 @@ class Report(private val serif: Typeface, private val sans: Typeface, private va
             val last = byDay.last().first.format(shortF); c.drawText(last, W - M - lp.measureText(last), top + ch + 11f, lp)
             y = top + ch + 20f
             text("Average ${f1(byDay.map { it.second }.average().toFloat())} out of 10 across ${byDay.size} days.", paint(sans, 9.5f), gapAfter = 8f)
+        } else if (byDay.size == 1) {
+            heading("\"Right now\" ratings", "How strong difficult feelings were when the person checked in (0 to 10).")
+            text("${f1(byDay.first().second)} out of 10 on ${byDay.first().first.format(dayF)}, the only day with a rating in this period.", paint(sans, 9.5f), gapAfter = 8f)
         }
 
         if (measures.isNotEmpty()) {
             heading("Questionnaires", "PHQ-9 (mood, 0 to 27) and GAD-7 (anxiety, 0 to 21), self-completed.")
-            val dates = measures.map { d(it.time) }.distinct()
+            // One row for every time the questions were answered, even twice on one day.
+            val times = measures.map { it.time }.distinct().sorted()
+            val sameDay = times.groupBy { d(it) }.filterValues { it.size > 1 }.keys
+            val timeF = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.UK)
             table(
                 listOf("Date", "PHQ-9", "GAD-7", "PHQ-9 item 9"),
                 listOf(0.22f, 0.3f, 0.3f, 0.18f),
-                dates.map { dt ->
-                    val ph = measures.lastOrNull { d(it.time) == dt && it.kind == Measures.PHQ9 }
-                    val ga = measures.lastOrNull { d(it.time) == dt && it.kind == Measures.GAD7 }
-                    listOf(dt.format(dayF),
+                times.map { t ->
+                    val ph = measures.lastOrNull { it.time == t && it.kind == Measures.PHQ9 }
+                    val ga = measures.lastOrNull { it.time == t && it.kind == Measures.GAD7 }
+                    val dt = d(t)
+                    listOf(if (dt in sameDay) Instant.ofEpochMilli(t).atZone(zone).format(timeF) else dt.format(dayF),
                         ph?.let { "${it.score} · ${Measures.band(Measures.PHQ9, it.score).name}" } ?: "—",
                         ga?.let { "${it.score} · ${Measures.band(Measures.GAD7, it.score).name}" } ?: "—",
                         ph?.answers?.getOrNull(8)?.let { Measures.answers[it] } ?: "—")
                 },
-                dates.map { dt ->
-                    val ph = measures.lastOrNull { d(it.time) == dt && it.kind == Measures.PHQ9 }
+                times.map { t ->
+                    val ph = measures.lastOrNull { it.time == t && it.kind == Measures.PHQ9 }
                     listOf(null, null, null, if ((ph?.answers?.getOrNull(8) ?: 0) > 0) HIGH else null)
                 },
             )
@@ -354,6 +371,14 @@ class Report(private val serif: Typeface, private val sans: Typeface, private va
     }
 
     private fun label(s: String) = text(s.uppercase(), paint(sansBold, 7.5f, SOFT), gapAfter = 1f)
+
+    /** A table cell kept to a size that always fits on a page; the full words are in the entry itself. */
+    private fun short(s: String, maxLines: Int = 8, maxChars: Int = 400): String {
+        val lines = s.trim().lines()
+        var out = lines.take(maxLines).joinToString("\n")
+        if (out.length > maxChars) out = out.take(maxChars).trimEnd()
+        return if (out.length < s.trim().length) "$out…" else out
+    }
 
     private fun entry(e: Entry, o: ReportOptions) {
         need(90f)

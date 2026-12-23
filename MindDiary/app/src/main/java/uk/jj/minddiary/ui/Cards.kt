@@ -95,8 +95,10 @@ fun CopingCard(card: Card, index: Int, modifier: Modifier = Modifier, height: Dp
 /** Cards that tilt and settle as they're swiped. */
 @Composable
 fun CardPager(cards: List<Card>, state: PagerState, height: Dp, modifier: Modifier = Modifier) {
+    val reduce = LocalReduceMotion.current
     HorizontalPager(state, modifier.fillMaxWidth().testTag("deck"), contentPadding = PaddingValues(horizontal = 28.dp), pageSpacing = 12.dp) { page ->
-        val off = ((state.currentPage - page) + state.currentPageOffsetFraction).coerceIn(-1f, 1f)
+        // With Reduce motion on, cards slide flat: no tilt, shrink or fade.
+        val off = if (reduce) 0f else ((state.currentPage - page) + state.currentPageOffsetFraction).coerceIn(-1f, 1f)
         CopingCard(cards[page], page, Modifier.graphicsLayer {
             val s = 1f - 0.08f * off.absoluteValue
             scaleX = s; scaleY = s
@@ -178,7 +180,7 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
             }
         }
     }
-    deleting?.let { c ->
+    deleting?.takeIf { !LocalLocked.current }?.let { c ->
         AlertDialog(
             onDismissRequest = { deleting = null }, containerColor = p.surface,
             title = { Text("Remove this card?", style = Type.heading, color = p.ink) },

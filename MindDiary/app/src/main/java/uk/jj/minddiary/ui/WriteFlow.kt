@@ -61,6 +61,7 @@ import uk.jj.minddiary.data.Store
 import uk.jj.minddiary.logic.Behaviour
 import uk.jj.minddiary.logic.Body
 import uk.jj.minddiary.logic.Context
+import kotlinx.coroutines.launch
 import uk.jj.minddiary.logic.CrisisPhrases
 import uk.jj.minddiary.logic.DAY_MS
 import uk.jj.minddiary.logic.Prompts
@@ -88,7 +89,7 @@ fun stepsFor(kind: Kind): List<Step> = when (kind) {
 /** Everything being written, kept while the person moves between steps. */
 class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
     var kind by mutableStateOf(e?.kind?.let { if (it.ordinal < kind.ordinal) kind else it } ?: kind)
-    val id = e?.id
+    var id = e?.id
     var time by mutableStateOf(e?.time ?: now)
     var situation by mutableStateOf(e?.situation ?: "")
     val where: SnapshotStateList<String> = mutableStateListOf<String>().apply { addAll(e?.where.orEmpty()) }
@@ -136,8 +137,17 @@ class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
 
     fun toEntry(id: Long, now: Long): Entry {
         val deep = kind == Kind.DEEP
-        val pred = original?.prediction?.takeIf { it.checked }?.copy(text = predText.trim().ifBlank { original.prediction.text }, likelihood = predLikely, badness = predBad)
-            ?: predText.trim().takeIf { deep && it.isNotEmpty() }?.let {
+        val typed = predText.trim()
+        val checkedBefore = original?.prediction?.takeIf { it.checked }
+        // A checked prediction is a record of what happened. Clearing it removes it (as the button says);
+        // writing a different fear starts a new prediction rather than carrying the old result over to it.
+        val pred = if (checkedBefore != null && deep) {
+            when {
+                typed.isEmpty() -> null
+                typed == checkedBefore.text -> checkedBefore.copy(likelihood = predLikely, badness = predBad)
+                else -> Prediction(typed, predLikely, predBad, checkDay(now, predDays))
+            }
+        } else typed.takeIf { deep && it.isNotEmpty() }?.let {
                 val keep = original?.prediction?.takeIf { p -> p.text == it && !predTouched }
                 Prediction(it, predLikely, predBad, keep?.checkAt ?: checkDay(now, predDays))
             }
@@ -155,7 +165,7 @@ class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
             evidenceFor = if (deep) evidenceFor else original?.evidenceFor.orEmpty(),
             evidenceAgainst = if (deep) evidenceAgainst else original?.evidenceAgainst.orEmpty(),
             balanced = if (deep) balanced.trim() else original?.balanced.orEmpty(),
-            prediction = pred ?: original?.prediction?.takeIf { !deep },
+            prediction = if (deep) pred else original?.prediction,
             edited = if (original != null) now else 0,
         )
     }
@@ -175,23 +185,39 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
     val step = steps[index.coerceIn(0, steps.lastIndex)]
     val isLast = index >= steps.lastIndex
 
+    // Shown once for each entry that needs it, so a mistaken match earlier in the day never holds back the card
+    // for a later entry, and the same entry doesn't bring it up again at every step.
+    var crisisShown by remember(editId) { mutableStateOf(false) }
     fun checkCrisis() {
-        val s = store.settings.value
-        val today = epochDay(platform.now())
-        if (CrisisPhrases.matches(draft.allText()) && s.crisisCardShownDay != today) {
-            store.updateSettings { it.copy(crisisCardShownDay = today) }
+        if (!crisisShown && CrisisPhrases.matches(draft.allText())) {
+            crisisShown = true
+            store.updateSettings { it.copy(crisisCardShownDay = epochDay(platform.now())) }
             nav.support = true
         }
     }
 
+    val saveScope = androidx.compose.runtime.rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     fun save() {
+        if (saving) return
         draft.commitPending()
         checkCrisis()
         val now = platform.now()
         val e = draft.toEntry(draft.id ?: store.nextId(), now)
+        if (draft.id == null) draft.id = e.id
         store.saveEntry(e)
-        val newlyDeep = e.kind == Kind.DEEP && existing?.kind != Kind.DEEP
-        if (existing != null && !newlyDeep && e.kind == existing.kind) nav.back() else nav.replace(Route.Saved(e.id))
+        saving = true
+        // "Saved" only once the entry is really in storage. If it isn't, the writing stays on screen to try again.
+        saveScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.flush() }
+            saving = false
+            if (!ok) {
+                platform.toast("Your entry couldn't be saved to the phone's storage. It's still here: tap Save to try again.")
+                return@launch
+            }
+            val newlyDeep = e.kind == Kind.DEEP && existing?.kind != Kind.DEEP
+            if (existing != null && !newlyDeep && e.kind == existing.kind) nav.back() else nav.replace(Route.Saved(e.id))
+        }
     }
 
     fun next() { draft.commitPending(); checkCrisis(); forward = true; index++ }
@@ -200,6 +226,7 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
     fun back() { draft.commitPending(); if (index > 0 && !(deepen && steps[index] == Step.TRAPS && existing == null)) { forward = false; index-- } else leave() }
 
     BackHandler { back() }
+    val reduceMotion = LocalReduceMotion.current
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(draft.kind.label, onBack = { leave() }, closeIcon = Icons.Outlined.Close)
@@ -215,7 +242,8 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
             targetState = step,
             transitionSpec = {
                 val dir = if (forward) 1 else -1
-                (slideInHorizontally(tween(340)) { dir * it / 5 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(tween(260)) { -dir * it / 5 } + fadeOut(tween(180)))
+                if (reduceMotion) fadeIn(tween(120)) togetherWith fadeOut(tween(80))
+                else (slideInHorizontally(tween(340)) { dir * it / 5 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(tween(260)) { -dir * it / 5 } + fadeOut(tween(180)))
             },
             modifier = Modifier.weight(1f), label = "step",
         ) { s ->
@@ -259,7 +287,7 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
         }
     }
 
-    if (confirmLeave) AlertDialog(
+    if (confirmLeave && !LocalLocked.current) AlertDialog(
         onDismissRequest = { confirmLeave = false }, containerColor = p.surface,
         title = { Text("Leave without saving?", style = Type.heading, color = p.ink) },
         text = { Text(if (existing == null) "What you've written so far won't be kept." else "Your changes to this entry won't be kept.", style = Type.body, color = p.inkSoft) },
@@ -315,7 +343,8 @@ private fun SituationStep(d: Draft, now: Long) {
         fun timeFor(i: Int): Long = when (i) {
             0 -> now
             1 -> maxOf(now - 3 * 3_600_000L, localDate(now).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
-            else -> now - DAY_MS
+            // One calendar day back at the same clock time, so a clock change never lands on the wrong day.
+            else -> java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).minusDays(1).toInstant().toEpochMilli()
         }
         var chosen by remember { mutableIntStateOf(if (d.time < now - 12 * 3_600_000L) 2 else if (d.time < now - 60_000) 1 else 0) }
         Segmented(opts, chosen) { i -> chosen = i; d.time = timeFor(i) }

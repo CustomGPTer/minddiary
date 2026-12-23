@@ -32,23 +32,51 @@ class MainActivity : FragmentActivity() {
         permissionCallback?.invoke(ok); permissionCallback = null
     }
 
-    private var saveJob: Pair<() -> ByteArray, (Boolean) -> Unit>? = null
     private val createDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val job = saveJob; saveJob = null
-        if (uri == null || job == null) { job?.second?.invoke(false); return@registerForActivityResult }
+        // Choosing nothing is not a failure: nothing is said.
+        if (uri == null || job == null) return@registerForActivityResult
         Thread {
-            val ok = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(job.first()) } != null }.getOrDefault(false)
+            val ok = runCatching {
+                val bytes = job.first()
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: return@runCatching false
+                // Read back what was written before saying it was saved.
+                val back = contentResolver.openInputStream(uri)?.use { input ->
+                    var n = 0L; val buf = ByteArray(64 * 1024)
+                    while (true) { val r = input.read(buf); if (r <= 0) break; n += r }
+                    n
+                }
+                back == bytes.size.toLong()
+            }.getOrDefault(false)
             runOnUiThread { job.second(ok) }
         }.start()
     }
-    private var openJob: ((ByteArray?) -> Unit)? = null
     private val openDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         val job = openJob; openJob = null
-        if (uri == null) { job?.invoke(null); return@registerForActivityResult }
+        if (uri == null) return@registerForActivityResult
         Thread {
-            val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            // A file far bigger than any backup is not read into memory at all.
+            val bytes = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var n = 0L
+                    while (true) {
+                        val r = input.read(buf); if (r <= 0) break
+                        n += r; if (n > MAX_OPEN_BYTES) return@use null
+                        out.write(buf, 0, r)
+                    }
+                    out.toByteArray()
+                }
+            }.getOrNull()
             runOnUiThread { job?.invoke(bytes) }
         }.start()
+    }
+
+    companion object {
+        /** Larger than any real backup by far. */
+        const val MAX_OPEN_BYTES = 64L * 1024 * 1024
+        // Kept outside the activity so a file chosen while the screen is rebuilt (turning the phone, say) still arrives.
+        private var saveJob: Pair<() -> ByteArray, (Boolean) -> Unit>? = null
+        private var openJob: ((ByteArray?) -> Unit)? = null
     }
 
     private val platform = object : Platform {
@@ -79,9 +107,12 @@ class MainActivity : FragmentActivity() {
             }
         }
         override fun toast(text: String) = android.widget.Toast.makeText(this@MainActivity, text, android.widget.Toast.LENGTH_LONG).show()
+        override fun clearShared() { runCatching { java.io.File(cacheDir, "shared").listFiles()?.forEach { it.delete() } } }
         override fun share(name: String, mime: String, bytes: ByteArray, subject: String) {
             runCatching {
-                val dir = java.io.File(cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                // Each report keeps its own file, so an app opening an earlier link still gets that report.
+                // They are cleared on the next fresh start and when the diary is cleared.
+                val dir = java.io.File(cacheDir, "shared").apply { mkdirs() }
                 val f = java.io.File(dir, name).apply { writeBytes(bytes) }
                 val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
                 val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, subject)
@@ -135,6 +166,11 @@ class MainActivity : FragmentActivity() {
         val store = (application as MindDiaryApp).store
         i.removeExtra(Reminders.EXTRA_OPEN)
         if (!store.settings.value.onboarded) return
+        // Writing in progress is never thrown away by a reminder or the widget: the entry stays open.
+        if (nav.top is uk.jj.minddiary.ui.Route.Write) {
+            runCatching { android.widget.Toast.makeText(this, "Finish or close the entry you're writing first.", android.widget.Toast.LENGTH_LONG).show() }
+            return
+        }
         nav.home()
         when (what) {
             Reminders.OPEN_CHECK -> uk.jj.minddiary.logic.Insights.due(store.entries.value, System.currentTimeMillis()).firstOrNull()?.let { nav.go(uk.jj.minddiary.ui.Route.Check(it.id)) }

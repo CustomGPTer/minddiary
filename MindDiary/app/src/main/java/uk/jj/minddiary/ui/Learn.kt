@@ -182,7 +182,7 @@ fun MeasuresScreen(store: Store, platform: Platform, nav: Nav) {
             }
             Gap(16.dp)
             PrimaryButton(if (Measures.due(all, now)) "Answer this week's questions" else "Answer them again", Modifier.fillMaxWidth().testTag("start_measures")) { nav.go(Route.Questions()) }
-            Text("About 2 minutes. 16 questions.", style = Type.small, color = p.inkFaint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            Text("About 2 minutes. 17 questions: 16 that are scored, and one about how much they get in the way.", style = Type.small, color = p.inkFaint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             listOf(Measures.PHQ9, Measures.GAD7).forEach { kind ->
                 val list = all.filter { it.kind == kind }.sortedBy { it.time }
                 SectionLabel(Measures.title(kind))
@@ -237,21 +237,30 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
     var step by remember { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
     var saved by remember { mutableStateOf<Pair<Measure, Measure>?>(null) }
+    /** The answer to the PHQ-9's last question that the support card was last shown for. */
+    var supportedFor by remember { mutableStateOf<Int?>(null) }
     val total = 9 + 1 + 7
     fun answer(v: Int) {
         forward = true
         when {
-            step < 9 -> { if (phq.size > step) phq[step] = v else phq.add(v) }
+            step < 9 -> {
+                if (phq.size > step) phq[step] = v else phq.add(v)
+                // Any answer above "Not at all" to the last mood question brings up the support card straight away,
+                // not after the rest of the questions.
+                if (step == 8 && v > 0 && supportedFor != v) { supportedFor = v; nav.support = true }
+                if (step == 8 && v == 0) supportedFor = null
+            }
             step == 9 -> difficulty = v
             else -> { val g = step - 10; if (gad.size > g) gad[g] = v else gad.add(v) }
         }
         if (step == total - 1) {
             val now = platform.now()
             val a = Measure(store.nextId(), now, Measures.PHQ9, phq.toList(), difficulty)
-            val b = Measure(store.nextId() + 1, now, Measures.GAD7, gad.toList())
-            store.saveMeasure(a); store.saveMeasure(b)
+            val b = Measure(store.nextId(), now, Measures.GAD7, gad.toList())
+            store.saveMeasures(listOf(a, b))
             saved = a to b
-            if (Measures.needsSupport(a)) nav.support = true
+            // Already shown at the question itself; the result screen keeps the support options in reach.
+            if (Measures.needsSupport(a) && supportedFor == null) nav.support = true
         } else step++
     }
     val done = saved
@@ -265,9 +274,10 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
                 Gap(8.dp)
                 Text(if (step < 10) "Mood · ${step + 1} of 10" else "Anxiety · ${step - 9} of 7", style = Type.small, color = p.inkSoft)
             }
+            val reduceMotion = LocalReduceMotion.current
             AnimatedContent(step, transitionSpec = {
                 val d = if (forward) 1 else -1
-                (slideInHorizontally(tween(320)) { d * it / 5 } + fadeIn(tween(280))) togetherWith (slideOutHorizontally(tween(220)) { -d * it / 5 } + fadeOut(tween(160)))
+                if (reduceMotion) fadeIn(tween(120)) togetherWith fadeOut(tween(80)) else (slideInHorizontally(tween(320)) { d * it / 5 } + fadeIn(tween(280))) togetherWith (slideOutHorizontally(tween(220)) { -d * it / 5 } + fadeOut(tween(160)))
             }, modifier = Modifier.weight(1f), label = "q") { st ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp)) {
                     val (question, options, chosen) = when {

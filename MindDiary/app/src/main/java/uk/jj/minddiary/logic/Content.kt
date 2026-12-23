@@ -64,7 +64,9 @@ object Wheel {
     )
 
     /** Every word on the wheel with the family it belongs to. */
-    val allWords: List<Pair<String, String>> = families.flatMap { f -> f.leaves.flatMap { l -> listOf(l.word to f.id) + l.finer.map { it to f.id } } }
+    val allWords: List<Pair<String, String>> = families.flatMap { f -> f.leaves.flatMap { l -> listOf(l.word to f.id) + l.finer.map { it to f.id } } } +
+        // The family names are feelings too ("Sad", "Angry"…), so they can be picked and searched like any other.
+        families.map { it.name to it.id }
 
     fun familyOf(word: String): String? = allWords.firstOrNull { it.first.equals(word.trim(), ignoreCase = true) }?.second
     fun family(id: String): Family? = families.firstOrNull { it.id == id }

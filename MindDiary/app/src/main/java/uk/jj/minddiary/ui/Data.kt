@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +104,8 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
     var choose by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var pages by remember { mutableIntStateOf(0) }
+    var shown by remember { mutableIntStateOf(1) }
+    var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val (serif, sans, bold) = reportFonts()
     val butterfly = remember { runCatching { BitmapFactory.decodeResource(ctx.resources, R.drawable.butterfly) }.getOrNull() }
@@ -113,17 +116,22 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
     val start = days?.let { LocalDate.now().minusDays(it.toLong() - 1).atStartOfDay(Dates.zone()).toInstant().toEpochMilli() } ?: 0L
     val inRange = entries.filter { it.time >= start && (quick || it.kind != Kind.QUICK) }
 
-    LaunchedEffect(opts) {
+    // One page is drawn at a time for the preview (any page can be looked at); the rest are only counted.
+    LaunchedEffect(opts, shown) {
         delay(300)
         val (b, n) = withContext(Dispatchers.Default) {
-            val sink = BitmapSink(0.9f)
-            runCatching { Report(serif, sans, bold, butterfly).render(sink, reportData(store), opts, now) }
-            sink.pages.firstOrNull() to sink.pages.size
+            val sink = BitmapSink(0.9f, only = shown)
+            val ok = runCatching { Report(serif, sans, bold, butterfly).render(sink, reportData(store), opts, now) }.isSuccess
+            (if (ok) sink.pages.firstOrNull() else null) to (if (ok) sink.count else -1)
         }
-        preview = b; pages = n
+        failed = n < 0
+        pages = n.coerceAtLeast(0)
+        if (!failed && shown > pages && pages > 0) shown = pages
+        preview = b
     }
-    fun fileName() = "Diary-summary-" + LocalDate.now() + ".pdf"
-    suspend fun makePdf(): ByteArray = withContext(Dispatchers.Default) { Report(serif, sans, bold, butterfly).pdf(reportData(store), opts, now) }
+    // A name of its own for every report, so one shared earlier never turns into a later one.
+    fun fileName() = "Diary-summary-" + LocalDate.now() + "-" + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HHmmss")) + ".pdf"
+    suspend fun makePdf(): ByteArray? = withContext(Dispatchers.Default) { runCatching { Report(serif, sans, bold, butterfly).pdf(reportData(store), opts, now) }.getOrNull() }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Report for my therapist", onBack = { nav.back() })
@@ -152,7 +160,7 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
                     Column(Modifier.padding(bottom = 8.dp)) {
                         inRange.forEach { e ->
                             val on = e.id !in excluded
-                            Row(Modifier.fillMaxWidth().clickable { excluded = if (on) excluded + e.id else excluded - e.id }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().toggleable(value = on, role = androidx.compose.ui.semantics.Role.Checkbox) { excluded = if (on) excluded + e.id else excluded - e.id }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, tint = if (on) p.accent else p.inkFaint)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
@@ -168,7 +176,19 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
             Text(if (pages > 0) "PREVIEW · ${if (pages == 1) "1 PAGE" else "$pages PAGES"}" else "PREVIEW", style = Type.label, color = p.inkSoft)
             Gap(8.dp)
             Box(Modifier.fillMaxWidth().aspectRatio(595f / 842f).clip(RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp)).testTag("report_preview"), contentAlignment = Alignment.Center) {
-                preview?.let { Image(it.asImageBitmap(), "First page of the report", Modifier.fillMaxSize()) } ?: CircularProgressIndicator(color = p.accent)
+                when {
+                    failed -> Text("The preview couldn't be made. Change an option to try again.", style = Type.small, color = p.danger, modifier = Modifier.padding(20.dp))
+                    preview != null -> Image(preview!!.asImageBitmap(), "Page $shown of the report", Modifier.fillMaxSize())
+                    else -> CircularProgressIndicator(color = p.accent)
+                }
+            }
+            if (pages > 1) {
+                Gap(8.dp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButtonCalm("Previous page") { if (shown > 1) { preview = null; shown-- } }
+                    Text("Page $shown of $pages", style = Type.small, color = p.inkSoft)
+                    TextButtonCalm("Next page") { if (shown < pages) { preview = null; shown++ } }
+                }
             }
             Gap(10.dp)
             Text("The PDF is made on this phone and only goes where you send it.", style = Type.small, color = p.inkFaint)
@@ -176,10 +196,17 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Save", Modifier.weight(1f), icon = Icons.Outlined.Download) {
-                if (!busy) { busy = true; scope.launch { val b = makePdf(); busy = false; platform.saveDocument(fileName(), "application/pdf", { b }) { ok -> if (ok) platform.toast("Report saved") } } }
+                if (!busy) { busy = true; scope.launch {
+                    val b = makePdf(); busy = false
+                    if (b == null) platform.toast("The report couldn't be made. Please try again.")
+                    else platform.saveDocument(fileName(), "application/pdf", { b }) { ok -> platform.toast(if (ok) "Report saved" else "The report wasn't saved.") }
+                } }
             }
             PrimaryButton("Share", Modifier.weight(1f).testTag("share_report"), icon = Icons.Outlined.Share, enabled = !busy) {
-                busy = true; scope.launch { val b = makePdf(); busy = false; platform.share(fileName(), "application/pdf", b, "Diary summary") }
+                busy = true; scope.launch {
+                    val b = makePdf(); busy = false
+                    if (b == null) platform.toast("The report couldn't be made. Please try again.") else platform.share(fileName(), "application/pdf", b, "Diary summary")
+                }
             }
         }
     }
@@ -234,13 +261,13 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
                         }
                         working = false
                         platform.saveDocument(BackupCrypto.fileName(s.appTitle, LocalDate.now()), "application/octet-stream", { bytes }) { done ->
-                            backupMsg = if (done) "Backup saved." else null
+                            backupMsg = if (done) "Backup saved." else "The backup couldn't be written there. Please try again or choose another place."
                             if (done) { pw = ""; pw2 = "" }
                         }
                     }
                 }
                 if (pw2.isNotEmpty() && pw != pw2) { Gap(6.dp); Text("The passwords don't match yet.", style = Type.small, color = p.danger) }
-                backupMsg?.let { Gap(8.dp); Text(it, style = Type.smallMedium, color = p.low) }
+                backupMsg?.let { Gap(8.dp); Text(it, style = Type.smallMedium, color = if (it == "Backup saved.") p.low else p.danger) }
             }
 
             SectionLabel("Restore from a backup")
@@ -251,11 +278,21 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
                     opened != null -> {
                         Text("Backup unlocked.", style = Type.bodyMedium, color = p.ink)
                         Gap(10.dp)
-                        PrimaryButton("Replace my diary with this backup", Modifier.fillMaxWidth().testTag("rs_confirm"), color = p.danger) {
+                        PrimaryButton(if (working) "Restoring…" else "Replace my diary with this backup", Modifier.fillMaxWidth().testTag("rs_confirm"), color = p.danger, enabled = !working) {
                             val ok = store.importJson(opened!!)
-                            if (ok) platform.scheduleReminders()
-                            restoreMsg = if (ok) "Restored." else "That file couldn't be restored."
-                            undo = ok; opened = null; picked = null; rpw = ""
+                            opened = null; picked = null; rpw = ""
+                            if (!ok) { restoreMsg = "That file couldn't be restored. Your diary hasn't been changed."; undo = false }
+                            else {
+                                // Only said to be restored once it is safely written to storage.
+                                working = true
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) { store.flush() }
+                                    working = false
+                                    platform.scheduleReminders()
+                                    restoreMsg = if (saved) "Restored." else "Restored on screen, but it couldn't be written to storage yet. Keep the app open and try again shortly."
+                                    undo = true
+                                }
+                            }
                         }
                         Gap(6.dp)
                         TextButtonCalm("Cancel", Modifier.align(Alignment.CenterHorizontally)) { opened = null; picked = null; rpw = "" }
@@ -263,19 +300,24 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
                     picked != null -> {
                         Secret(rpw, { rpw = it }, "Backup password", "rs_pw")
                         Gap(10.dp)
+                        TextButtonCalm("Choose another file", Modifier.align(Alignment.CenterHorizontally)) { picked = null; rpw = ""; restoreMsg = null }
+                        Gap(6.dp)
                         PrimaryButton(if (working) "Unlocking…" else "Unlock", Modifier.fillMaxWidth().testTag("rs_unlock"), enabled = rpw.isNotEmpty() && !working) {
                             working = true
                             scope.launch {
                                 val r = withContext(Dispatchers.Default) { runCatching { BackupCrypto.openWithPassword(picked!!, rpw) } }
                                 working = false
-                                r.onSuccess { opened = it; restoreMsg = null }.onFailure { restoreMsg = "That password didn't open it. Check it and try again." }
+                                r.onSuccess { opened = it; restoreMsg = null }.onFailure {
+                                    restoreMsg = if (it is BackupCrypto.WrongPassword) "That password didn't open it. Check it and try again."
+                                        else "That backup couldn't be opened. It may be damaged or too large."
+                                }
                             }
                         }
                     }
                     else -> SecondaryButton("Choose a backup file", Modifier.fillMaxWidth().testTag("rs_pick")) {
                         platform.openDocument { b ->
                             when {
-                                b == null -> {}
+                                b == null -> restoreMsg = "That file couldn't be read, or it's far too large to be a backup."
                                 !BackupCrypto.isBackup(b) -> restoreMsg = "That file isn't a backup from this app."
                                 else -> { picked = b; restoreMsg = null }
                             }

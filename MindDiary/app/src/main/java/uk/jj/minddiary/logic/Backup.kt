@@ -25,6 +25,8 @@ object BackupCrypto {
     private val MAGIC = "MINDDYBK".toByteArray(Charsets.US_ASCII)
     const val ITERATIONS = 120_000
     const val MIN_PASSWORD = 6
+    /** The most a backup may unpack to. */
+    const val MAX_EXPANDED = 256L * 1024 * 1024
 
     class WrongPassword : Exception()
     class NotABackup : Exception()
@@ -78,7 +80,16 @@ object BackupCrypto {
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
         c.updateAAD(MAGIC)
         val zipped = runCatching { c.doFinal(body) }.getOrElse { throw WrongPassword() }
-        return GZIPInputStream(ByteArrayInputStream(zipped)).use { it.readBytes() }
+        // Opened with a limit, so a small file can't unpack into more than the phone can hold.
+        return GZIPInputStream(ByteArrayInputStream(zipped)).use { input ->
+            val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var n = 0L
+            while (true) {
+                val r = input.read(buf); if (r <= 0) break
+                n += r; if (n > MAX_EXPANDED) throw NotABackup()
+                out.write(buf, 0, r)
+            }
+            out.toByteArray()
+        }
     }
 
     fun openWithPassword(file: ByteArray, password: String): ByteArray {

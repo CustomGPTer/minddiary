@@ -40,7 +40,8 @@ object Reminders {
     fun nextAt(minuteOfDay: Int, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
         val t = LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
         val today = LocalDateTime.of(now.toLocalDate(), t)
-        return if (today.isAfter(now.plusSeconds(30))) today else LocalDateTime.of(now.toLocalDate().plusDays(1), t)
+        // Any time still ahead today counts, even seconds away, so opening the app just before a reminder never moves it to tomorrow.
+        return if (today.isAfter(now)) today else LocalDateTime.of(now.toLocalDate().plusDays(1), t)
     }
 
     private fun pending(context: Context, kind: Kind) = PendingIntent.getBroadcast(
@@ -48,20 +49,22 @@ object Reminders {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun schedule(context: Context, kind: Kind, enabled: Boolean, minuteOfDay: Int) {
+    private fun schedule(context: Context, kind: Kind, enabled: Boolean, minuteOfDay: Int, justFired: Boolean = false) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         am.cancel(pending(context, kind))
         if (!enabled) return
-        val at = nextAt(minuteOfDay).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // The reminder that has just gone off moves on to its next time; a nudge that arrives a little early can't repeat today.
+        val from = if (justFired) LocalDateTime.now().plusMinutes(5) else LocalDateTime.now()
+        val at = nextAt(minuteOfDay, from).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         // Inexact is fine for a gentle nudge and needs no special permission.
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, kind))
     }
 
-    fun scheduleAll(context: Context) {
+    fun scheduleAll(context: Context, fired: Kind? = null) {
         val s = (context.applicationContext as MindDiaryApp).store.settings.value
-        schedule(context, Kind.DAILY, s.reminders.daily, s.reminders.dailyMinute)
-        schedule(context, Kind.CHECK, s.reminders.checks, s.reminders.checksMinute)
-        schedule(context, Kind.MEASURE, s.reminders.measures && s.measuresOn, s.reminders.dailyMinute)
+        schedule(context, Kind.DAILY, s.reminders.daily, s.reminders.dailyMinute, fired == Kind.DAILY)
+        schedule(context, Kind.CHECK, s.reminders.checks, s.reminders.checksMinute, fired == Kind.CHECK)
+        schedule(context, Kind.MEASURE, s.reminders.measures && s.measuresOn, s.reminders.dailyMinute, fired == Kind.MEASURE)
     }
 
     fun fire(context: Context, kind: Kind) {
@@ -108,8 +111,9 @@ object Reminders {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Reminders.kindOf(intent)?.let { Reminders.fire(context, it) }
-        Reminders.scheduleAll(context)
+        val kind = Reminders.kindOf(intent)
+        kind?.let { Reminders.fire(context, it) }
+        Reminders.scheduleAll(context, kind)
     }
 }
 

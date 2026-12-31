@@ -116,7 +116,7 @@ fun DetailScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
     val e = entries.firstOrNull { it.id == id }
     var confirm by remember { mutableStateOf(false) }
     if (e == null) { LaunchedEffect(Unit) { nav.backFrom(Route.Detail(id)) }; return }
-    val now = platform.now()
+    val now = seenNow(platform)
     Column(Modifier.fillMaxSize()) {
         TopBar(e.kind.label, onBack = { nav.back() }) {
             IconButton(onClick = { nav.go(Route.Write(e.kind, editId = e.id)) }, modifier = Modifier.testTag("edit")) { Icon(Icons.Outlined.Edit, "Edit", tint = p.ink) }
@@ -236,7 +236,7 @@ fun CheckScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
                 SectionLabel("What really happened?")
                 Outcome.entries.forEach { o ->
                     val c = if (o == Outcome.NO || o == Outcome.BETTER) p.low else p.mid
-                    CalmCard(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("outcome_${o.name}"), onClick = { outcome = o }, border = if (outcome == o) c else null, color = if (outcome == o) c.copy(alpha = 0.10f) else null, padding = PaddingValues(16.dp)) {
+                    CalmCard(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("outcome_${o.name}"), onClick = { outcome = o }, border = if (outcome == o) c else null, color = if (outcome == o) c.copy(alpha = 0.10f) else null, padding = PaddingValues(16.dp), selected = outcome == o) {
                         Text(o.label, style = Type.bodyMedium, color = p.ink)
                     }
                 }

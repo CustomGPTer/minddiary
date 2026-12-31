@@ -95,24 +95,26 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
     val ctx = LocalContext.current
     val entries by store.entries.collectAsState()
     val s by store.settings.collectAsState()
-    var period by remember { mutableIntStateOf(1) }
-    var name by remember { mutableStateOf(s.name) }
-    var questions by remember { mutableStateOf("") }
-    var situations by remember { mutableStateOf(true) }
-    var quick by remember { mutableStateOf(false) }
-    var excluded by remember { mutableStateOf(setOf<Long>()) }
+    var period by rememberDraft("period") { mutableIntStateOf(1) }
+    var name by rememberDraft("name") { mutableStateOf(s.name) }
+    var questions by rememberDraft("questions") { mutableStateOf("") }
+    var situations by rememberDraft("situations") { mutableStateOf(true) }
+    var quick by rememberDraft("quick") { mutableStateOf(false) }
+    var excluded by rememberDraft("excluded") { mutableStateOf(listOf<Long>()) }
     var choose by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var pages by remember { mutableIntStateOf(0) }
     var shown by remember { mutableIntStateOf(1) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // What had been written when the report was last saved or shared, so leaving afterwards doesn't ask about it.
+    var made by rememberDraft("made") { mutableStateOf("") }
     val (serif, sans, bold) = reportFonts()
     val butterfly = remember { runCatching { BitmapFactory.decodeResource(ctx.resources, R.drawable.butterfly) }.getOrNull() }
     val scope = rememberCoroutineScope()
     val days = listOf(14, 30, 90, null)[period]
     val now = platform.now()
-    val opts = ReportOptions(days, name, questions, situations, quick, excluded)
+    val opts = ReportOptions(days, name, questions, situations, quick, excluded.toSet())
     val start = days?.let { LocalDate.now().minusDays(it.toLong() - 1).atStartOfDay(Dates.zone()).toInstant().toEpochMilli() } ?: 0L
     val inRange = entries.filter { it.time >= start && (quick || it.kind != Kind.QUICK) }
 
@@ -134,7 +136,7 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
     suspend fun makePdf(): ByteArray? = withContext(Dispatchers.Default) { runCatching { Report(serif, sans, bold, butterfly).pdf(reportData(store), opts, now) }.getOrNull() }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Report for my therapist", onBack = { nav.back() })
+        TopBar("Report for my therapist", onBack = leaving(questions.isNotBlank() && questions.trim() != made) { nav.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text("A clear PDF made on this phone: your key numbers, fears and what really happened, feeling ratings, questionnaires and the entries you choose.", style = Type.body, color = p.inkSoft)
             Gap(16.dp)
@@ -145,9 +147,9 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
             Field(questions, { questions = it.take(800) }, "Things I'd like to talk about (optional)", minHeight = 90.dp, tag = "report_questions")
             Gap(12.dp)
             CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                ListRow(null, "Include situations", "Where you were and what was happening. Turn off to keep details private.", trailing = { CalmSwitch(situations) { situations = it } })
+                SwitchRow(null, "Include situations", "Where you were and what was happening. Turn off to keep details private.", situations) { situations = it }
                 Divider()
-                ListRow(null, "Include quick thoughts", "Short entries with just a thought", trailing = { CalmSwitch(quick) { quick = it } })
+                SwitchRow(null, "Include quick thoughts", "Short entries with just a thought", quick) { quick = it }
                 Divider()
                 Row(Modifier.fillMaxWidth().clickable { choose = !choose }.padding(horizontal = 20.dp, vertical = 16.dp).testTag("choose_entries"), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -199,13 +201,13 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
                 if (!busy) { busy = true; scope.launch {
                     val b = makePdf(); busy = false
                     if (b == null) platform.toast("The report couldn't be made. Please try again.")
-                    else platform.saveDocument(fileName(), "application/pdf", { b }) { ok -> platform.toast(if (ok) "Report saved" else "The report wasn't saved.") }
+                    else platform.saveDocument(fileName(), "application/pdf", { b }) { ok -> if (ok) made = questions.trim(); platform.toast(if (ok) "Report saved" else "The report wasn't saved.") }
                 } }
             }
             PrimaryButton("Share", Modifier.weight(1f).testTag("share_report"), icon = Icons.Outlined.Share, enabled = !busy) {
                 busy = true; scope.launch {
                     val b = makePdf(); busy = false
-                    if (b == null) platform.toast("The report couldn't be made. Please try again.") else platform.share(fileName(), "application/pdf", b, "Diary summary")
+                    if (b == null) platform.toast("The report couldn't be made. Please try again.") else { made = questions.trim(); platform.share(fileName(), "application/pdf", b, "Diary summary") }
                 }
             }
         }

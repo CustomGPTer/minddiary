@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,8 @@ fun CalmCard(
     border: Color? = null,
     color: Color? = null,
     padding: PaddingValues = PaddingValues(20.dp),
+    /** For a card that's one of several answers: whether it's the one chosen, for screen readers. */
+    selected: Boolean? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -104,7 +108,7 @@ fun CalmCard(
             .clip(CardShape)
             .background(color ?: p.surface)
             .border(BorderStroke(if (border != null) 1.5.dp else 1.dp, border ?: p.line), CardShape)
-            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick) else Modifier)
+            .then(if (onClick == null) Modifier else if (selected != null) Modifier.selectable(selected, interactionSource = src, indication = null, role = Role.RadioButton, onClick = onClick) else Modifier.clickable(interactionSource = src, indication = null, onClick = onClick))
             .padding(padding),
         content = content,
     )
@@ -211,8 +215,26 @@ fun Divider() {
     Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(p.line))
 }
 
+/** A row with a switch. The whole row turns it on or off, and a screen reader hears its name and state together. */
 @Composable
-fun CalmSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(icon: ImageVector?, title: String, sub: String?, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().then(modifier).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { Icon(icon, null, tint = p.ink, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(18.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.bodyMedium, color = p.ink)
+            if (sub != null) Text(sub, style = Type.small, color = p.inkSoft)
+        }
+        Spacer(Modifier.width(10.dp))
+        CalmSwitch(on, null)
+    }
+}
+
+@Composable
+fun CalmSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
     val p = LocalPalette.current
     Switch(
         checked = checked, onCheckedChange = onChange,
@@ -256,9 +278,9 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         options.forEachIndexed { i, o ->
             val bg by animateColorAsState(if (i == selected) p.surface else Color.Transparent, label = "seg")
             Box(
-                Modifier.weight(1f).height(42.dp).clip(CircleShape).background(bg).clickable { onSelect(i) },
+                Modifier.weight(1f).height(42.dp).clip(CircleShape).background(bg).selectable(i == selected, role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
-            ) { Text(o, style = Type.smallMedium, color = if (i == selected) p.ink else p.inkSoft) }
+            ) { FitText(o, Type.smallMedium, if (i == selected) p.ink else p.inkSoft, Modifier.padding(horizontal = 4.dp)) }
         }
     }
 }
@@ -273,3 +295,15 @@ fun Pill(text: String, color: Color? = null) {
 
 @Composable
 fun Gap(h: Dp) = Spacer(Modifier.height(h))
+
+/** One line that shrinks to fit a narrow phone or large text, so a word is never cut off. Takes the same height either way. */
+@Composable
+fun FitText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { (if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.3f).toDp() }
+    Box(modifier.height(line), contentAlignment = Alignment.CenterStart) {
+        androidx.compose.foundation.text.BasicText(
+            text, style = style.copy(color = color), maxLines = 1, softWrap = false,
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = style.fontSize * 0.55f, maxFontSize = style.fontSize),
+        )
+    }
+}

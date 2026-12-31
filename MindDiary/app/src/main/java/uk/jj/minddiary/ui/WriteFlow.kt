@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import uk.jj.minddiary.data.Entry
 import uk.jj.minddiary.data.Feeling
 import uk.jj.minddiary.data.Kind
@@ -61,19 +63,18 @@ import uk.jj.minddiary.data.Store
 import uk.jj.minddiary.logic.Behaviour
 import uk.jj.minddiary.logic.Body
 import uk.jj.minddiary.logic.Context
-import kotlinx.coroutines.launch
 import uk.jj.minddiary.logic.CrisisPhrases
 import uk.jj.minddiary.logic.DAY_MS
+import uk.jj.minddiary.logic.Dates
 import uk.jj.minddiary.logic.Prompts
 import uk.jj.minddiary.logic.ThoughtOrFeeling
 import uk.jj.minddiary.logic.Traps
 import uk.jj.minddiary.logic.Wheel
 import uk.jj.minddiary.logic.WhenToWrite
-import uk.jj.minddiary.logic.epochDay
-import uk.jj.minddiary.logic.localDate
-import uk.jj.minddiary.logic.Dates
 import uk.jj.minddiary.logic.checkDay
 import uk.jj.minddiary.logic.daysAhead
+import uk.jj.minddiary.logic.epochDay
+import uk.jj.minddiary.logic.localDate
 
 enum class Step(val label: String) {
     MIND("Your thought"), SITUATION("Situation"), THOUGHTS("Thoughts"), FEELINGS("Feelings"), BODY("Body and actions"),
@@ -514,7 +515,7 @@ private fun TrapsStep(d: Draft) {
         Column(
             Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(22.dp))
                 .background(if (on) p.accentSoft else p.surface).border(if (on) 1.5.dp else 1.dp, if (on) p.accent else p.line, RoundedCornerShape(22.dp))
-                .clickable { if (on) d.traps.remove(t.id) else d.traps.add(t.id) }.testTag("trap_${t.id}")
+                .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { if (on) d.traps.remove(t.id) else d.traps.add(t.id) }.testTag("trap_${t.id}")
                 .padding(16.dp).animateContentSize(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -178,9 +179,7 @@ fun MeasuresScreen(store: Store, platform: Platform, nav: Nav) {
             )
             Gap(14.dp)
             CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                ListRow(null, "Weekly questions", if (s.measuresOn) "On · a gentle nudge on Today each week" else "Off", trailing = {
-                    CalmSwitch(s.measuresOn) { v -> store.updateSettings { it.copy(measuresOn = v) }; platform.scheduleReminders() }
-                })
+                SwitchRow(null, "Weekly questions", if (s.measuresOn) "On · a gentle nudge on Today each week" else "Off", s.measuresOn) { v -> store.updateSettings { it.copy(measuresOn = v) }; platform.scheduleReminders() }
             }
             Gap(16.dp)
             PrimaryButton(if (Measures.due(all, now)) "Answer this week's questions" else "Answer them again", Modifier.fillMaxWidth().testTag("start_measures")) { nav.go(Route.Questions()) }
@@ -241,7 +240,7 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
     var difficulty by rememberDraft("difficulty") { mutableStateOf<Int?>(null) }
     var step by rememberDraft("step") { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
-    var saved by remember { mutableStateOf<Pair<Measure, Measure>?>(null) }
+    var saved by rememberDraft("saved") { mutableStateOf<Pair<Measure, Measure>?>(null) }
     /** The answer to the PHQ-9's last question that the support card was last shown for. */
     var supportedFor by rememberDraft("supportedFor") { mutableStateOf<Int?>(null) }
     val total = 9 + 1 + 7
@@ -297,7 +296,7 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
                     Gap(22.dp)
                     options.forEachIndexed { i, o ->
                         CalmCard(Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("answer_$i"), onClick = { answer(i) },
-                            border = if (chosen == i) p.accent else null, color = if (chosen == i) p.accentSoft else null, padding = PaddingValues(18.dp)) {
+                            border = if (chosen == i) p.accent else null, color = if (chosen == i) p.accentSoft else null, padding = PaddingValues(18.dp), selected = chosen == i) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(26.dp).clip(CircleShape).background(if (chosen == i) p.accent else p.inset), contentAlignment = Alignment.Center) {
                                     Text("$i", style = Type.smallMedium, color = if (chosen == i) p.onInk else p.inkSoft)
@@ -387,9 +386,7 @@ fun RemindersScreen(store: Store, platform: Platform, nav: Nav) {
             if (s.measuresOn) {
                 Gap(10.dp)
                 CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                    ListRow(Icons.Outlined.NotificationsNone, "Weekly questions", "At your daily moment time, when they're due", trailing = {
-                        CalmSwitch(r.measures) { v -> if (v) turnOn { it.copy(measures = true) } else set { it.copy(measures = false) } }
-                    })
+                    SwitchRow(Icons.Outlined.NotificationsNone, "Weekly questions", "At your daily moment time, when they're due", r.measures) { v -> if (v) turnOn { it.copy(measures = true) } else set { it.copy(measures = false) } }
                 }
             }
             SectionLabel("Quiet hours")
@@ -411,13 +408,13 @@ fun RemindersScreen(store: Store, platform: Platform, nav: Nav) {
 private fun ReminderCard(title: String, sub: String, on: Boolean, minute: Int, tag: String, onToggle: (Boolean) -> Unit, onTime: (Int) -> Unit) {
     val p = LocalPalette.current
     CalmCard(Modifier.fillMaxWidth().testTag(tag)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.toggleable(on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onToggle), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.bodyMedium, color = p.ink)
                 Text(sub, style = Type.small, color = p.inkSoft)
             }
             Spacer(Modifier.width(10.dp))
-            CalmSwitch(on, onToggle)
+            CalmSwitch(on, null)
         }
         if (on) { Gap(12.dp); TimeStepper("Time", minute, onTime) }
     }
@@ -428,9 +425,9 @@ private fun TimeStepper(label: String, minute: Int, onChange: (Int) -> Unit) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = Type.body, color = p.inkSoft, modifier = Modifier.weight(1f))
-        Box(Modifier.size(40.dp).clip(CircleShape).background(p.inset).clickable { onChange((minute - 15 + 1440) % 1440) }, contentAlignment = Alignment.Center) { Text("−", style = Type.heading, color = p.ink) }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(p.inset).clickable(onClickLabel = "15 minutes earlier") { onChange((minute - 15 + 1440) % 1440) }, contentAlignment = Alignment.Center) { Text("−", style = Type.heading, color = p.ink) }
         Text(ReminderRules.clock(minute), style = Type.heading, color = p.ink, modifier = Modifier.width(84.dp), textAlign = TextAlign.Center)
-        Box(Modifier.size(40.dp).clip(CircleShape).background(p.inset).clickable { onChange((minute + 15) % 1440) }, contentAlignment = Alignment.Center) { Text("+", style = Type.heading, color = p.ink) }
+        Box(Modifier.size(40.dp).clip(CircleShape).background(p.inset).clickable(onClickLabel = "15 minutes later") { onChange((minute + 15) % 1440) }, contentAlignment = Alignment.Center) { Text("+", style = Type.heading, color = p.ink) }
     }
 }
 

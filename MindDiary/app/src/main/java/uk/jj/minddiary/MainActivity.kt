@@ -130,7 +130,8 @@ class MainActivity : FragmentActivity() {
         }
         override fun requestNotifications(onResult: (Boolean) -> Unit) {
             if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                onResult(true); return
+                // They can also be turned off for the app in the phone's own settings, on every version.
+                onResult(getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != false); return
             }
             held.permissionCallback = onResult
             permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)

@@ -178,9 +178,7 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
                 } else PrimaryButton("Write my own card", Modifier.fillMaxWidth().testTag("add_card")) { editingId = 0; text = ""; adding = true }
                 Gap(16.dp)
                 CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                    ListRow(null, "Add balanced thoughts automatically", "Each deep dive's balanced thought becomes a card", trailing = {
-                        CalmSwitch(s.autoCards) { v -> store.updateSettings { it.copy(autoCards = v) } }
-                    })
+                    SwitchRow(null, "Add balanced thoughts automatically", "Each deep dive's balanced thought becomes a card", s.autoCards) { v -> store.updateSettings { it.copy(autoCards = v) } }
                 }
                 Gap(24.dp)
             }

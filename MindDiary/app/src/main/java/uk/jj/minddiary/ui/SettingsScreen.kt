@@ -3,7 +3,6 @@
 // Forks must keep the torusapps.com credit. See NOTICE.
 package uk.jj.minddiary.ui
 
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,18 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AppShortcut
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Assignment
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -40,7 +40,9 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MotionPhotosOff
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -60,6 +62,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -108,15 +113,16 @@ fun SettingsScreen(store: Store, platform: Platform, nav: Nav) {
                         val c = if (p.dark) a.dark else a.light
                         Box(
                             Modifier.size(46.dp).clip(CircleShape).background(c).border(3.dp, if (i == s.accent) p.ink else Color.Transparent, CircleShape)
-                                .clickable { store.updateSettings { it.copy(accent = i) } },
+                                .selectable(i == s.accent, role = Role.RadioButton) { store.updateSettings { it.copy(accent = i) } }
+                                .semantics { contentDescription = a.name },
                             contentAlignment = Alignment.Center,
-                        ) { if (i == s.accent) Icon(Icons.Outlined.Check, a.name, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        ) { if (i == s.accent) Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
             Gap(12.dp)
             CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                ListRow(Icons.Outlined.MotionPhotosOff, "Reduce motion", "Keeps animations to a minimum", trailing = { CalmSwitch(s.reduceMotion) { v -> store.updateSettings { it.copy(reduceMotion = v) } } })
+                SwitchRow(Icons.Outlined.MotionPhotosOff, "Reduce motion", "Keeps animations to a minimum", s.reduceMotion) { v -> store.updateSettings { it.copy(reduceMotion = v) } }
                 Divider()
                 ListRow(Icons.Outlined.AppShortcut, "App name and icon", "${LauncherSwitcher.iconNames[s.launcherIcon] ?: "Sea"} icon, named ${LauncherSwitcher.label(s.launcherName)} on your home screen") { nav.go(Route.AppIcon) }
             }
@@ -132,13 +138,9 @@ fun SettingsScreen(store: Store, platform: Platform, nav: Nav) {
 
             SectionLabel("Privacy")
             CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                ListRow(Icons.Outlined.Lock, "App lock", if (s.lockEnabled) (if (s.lockBiometric) "On · PIN or fingerprint" else "On · PIN") else "Off", trailing = {
-                    CalmSwitch(s.lockEnabled) { v -> if (v) nav.go(Route.LockSetup) else store.updateSettings { it.copy(lockEnabled = false, lockBiometric = false, pinHash = "", pinSalt = "") } }
-                })
+                SwitchRow(Icons.Outlined.Lock, "App lock", if (s.lockEnabled) (if (s.lockBiometric) "On · PIN or fingerprint" else "On · PIN") else "Off", s.lockEnabled) { v -> if (v) nav.go(Route.LockSetup) else store.updateSettings { it.copy(lockEnabled = false, lockBiometric = false, pinHash = "", pinSalt = "") } }
                 Divider()
-                ListRow(Icons.Outlined.VisibilityOff, "Screen privacy", "Hides the app in recent apps and blocks screenshots", trailing = {
-                    CalmSwitch(s.screenPrivacy) { v -> store.updateSettings { it.copy(screenPrivacy = v) } }
-                })
+                SwitchRow(Icons.Outlined.VisibilityOff, "Screen privacy", "Hides the app in recent apps and blocks screenshots", s.screenPrivacy) { v -> store.updateSettings { it.copy(screenPrivacy = v) } }
                 Divider()
                 ListRow(Icons.Outlined.Shield, "How your diary is protected", "No internet, encrypted, no accounts") { nav.go(Route.Privacy) }
             }
@@ -255,7 +257,7 @@ fun AppIconScreen(store: Store, platform: Platform, nav: Nav) {
             for (row in LauncherSwitcher.icons.chunked(3)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     row.forEach { i ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { icon = i }.padding(6.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(18.dp)).selectable(icon == i, role = Role.RadioButton) { icon = i }.padding(6.dp)) {
                             Box(Modifier.border(3.dp, if (i == icon) p.ink else Color.Transparent, RoundedCornerShape(24.dp)).padding(4.dp)) { LauncherIconPreview(i, 64.dp) }
                             Text(LauncherSwitcher.iconNames[i] ?: i, style = Type.small, color = if (i == icon) p.ink else p.inkSoft)
                         }
@@ -316,11 +318,11 @@ fun LockSetupScreen(store: Store, platform: Platform, nav: Nav) {
             PinPad(onDigit = { if (entry.length < 6) { entry += it; error = null } }, onBack = { entry = entry.dropLast(1) })
             if (canBio && first != null) {
                 Gap(8.dp)
-                Row(Modifier.clip(CircleShape).clickable { bio = !bio }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(CircleShape).toggleable(bio, role = Role.Switch) { bio = it }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Fingerprint, null, tint = p.ink); Spacer(Modifier.width(10.dp))
                     Text("Also unlock with fingerprint or face", style = Type.smallMedium, color = p.ink, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(10.dp))
-                    CalmSwitch(bio) { bio = it }
+                    CalmSwitch(bio, null)
                 }
             }
         }

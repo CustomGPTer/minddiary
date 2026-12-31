@@ -167,6 +167,7 @@ fun ActionsScreen(store: Store, platform: Platform, nav: Nav) {
     val entries by store.entries.collectAsState()
     val own by store.wins.collectAsState()
     val (planned, done) = Patterns.actions(entries)
+    val now = seenNow(platform)
     var justDid by remember { mutableIntStateOf(-1) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Helpful actions", onBack = { nav.back() })
@@ -178,7 +179,7 @@ fun ActionsScreen(store: Store, platform: Platform, nav: Nav) {
             }
             SectionLabel("Tap one when you've done it")
             Behaviour.helpful.forEachIndexed { i, a ->
-                val today = own.any { it.text == "Did: $a" && Dates.dayLabel(it.time, platform.now()) == "Today" }
+                val today = own.any { it.text == "Did: $a" && Dates.dayLabel(it.time, now) == "Today" }
                 CalmCard(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("action_$i"), onClick = {
                     if (!today) { store.saveWin(Win(store.nextId(), platform.now(), "Did: $a")); justDid = i }
                 }, border = if (today) p.low else null, color = if (today) p.low.copy(alpha = 0.08f) else null, padding = PaddingValues(16.dp)) {

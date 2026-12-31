@@ -101,6 +101,6 @@ object BackupCrypto {
 
     /** File name for a backup made on a given day. Uses the name the person gave the app, so it stays discreet. */
     fun fileName(appTitle: String, date: java.time.LocalDate): String =
-        appTitle.trim().ifBlank { "Mind Diary" }.replace(Regex("[^A-Za-z0-9 ]"), "").trim().replace(' ', '-') + "-backup-" + date + ".dat"
+        appTitle.trim().ifBlank { "Mind Diary" }.replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), "").trim().replace(Regex(" +"), "-").ifEmpty { "Mind-Diary" } + "-backup-" + date + ".dat"
 }
 

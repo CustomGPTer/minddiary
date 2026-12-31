@@ -14,7 +14,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
@@ -118,7 +118,7 @@ private fun Route.words(): org.json.JSONArray? {
     fun a(vararg v: Any?) = org.json.JSONArray().apply { v.forEach { put(it ?: org.json.JSONObject.NULL) } }
     return when (this) {
         Route.Tabs -> a("tabs"); is Route.Write -> a("write", kind.name, editId, deepen, preset); is Route.Detail -> a("detail", id); is Route.Check -> a("check", id)
-        Route.Settings -> a("settings"); Route.AppIcon -> a("icon"); Route.Cards -> a("cards"); Route.Wins -> a("wins"); Route.Measures -> a("measures"); is Route.Questions -> a("questions", start)
+        Route.Settings -> a("settings"); Route.AppIcon -> a("icon"); Route.Cards -> a("cards"); Route.Wins -> a("wins"); Route.Measures -> a("measures"); Route.Report -> a("report"); is Route.Questions -> a("questions", start)
         else -> null
     }
 }
@@ -128,7 +128,7 @@ private fun routeOf(w: org.json.JSONArray): Route? = runCatching {
     fun int(i: Int) = if (w.isNull(i)) null else w.getInt(i)
     when (w.getString(0)) {
         "tabs" -> Route.Tabs; "write" -> Route.Write(Kind.valueOf(w.getString(1)), long(2), w.getBoolean(3), int(4)); "detail" -> Route.Detail(long(1)!!); "check" -> Route.Check(long(1)!!)
-        "settings" -> Route.Settings; "icon" -> Route.AppIcon; "cards" -> Route.Cards; "wins" -> Route.Wins; "measures" -> Route.Measures; "questions" -> Route.Questions(int(1)!!)
+        "settings" -> Route.Settings; "icon" -> Route.AppIcon; "cards" -> Route.Cards; "wins" -> Route.Wins; "measures" -> Route.Measures; "report" -> Route.Report; "questions" -> Route.Questions(int(1)!!)
         else -> null
     }
 }.getOrNull()
@@ -308,8 +308,8 @@ private fun TabsHost(store: Store, platform: Platform, nav: Nav) {
 private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, icon: ImageVector, selectedIcon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.weight(1f).testTag("tab_$label").clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp),
+        Modifier.weight(1f).testTag("tab_$label")
+            .selectable(selected, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.clip(CircleShape).background(if (selected) p.accentSoft else p.surface).padding(horizontal = 18.dp, vertical = 4.dp)) {

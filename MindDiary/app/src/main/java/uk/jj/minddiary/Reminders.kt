@@ -44,20 +44,47 @@ object Reminders {
         return if (today.isAfter(now)) today else LocalDateTime.of(now.toLocalDate().plusDays(1), t)
     }
 
-    private fun pending(context: Context, kind: Kind) = PendingIntent.getBroadcast(
-        context, specs.getValue(kind).request, Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_KIND, kind.name),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    /** The second alarm for each kind of reminder has this added to its number. */
+    private const val SECOND = 40
+    /** One that's this late is no longer worth showing. */
+    private const val LATE_MS = 60 * 60_000L
+
+    private fun pending(context: Context, kind: Kind, second: Boolean, flag: Int = PendingIntent.FLAG_UPDATE_CURRENT): PendingIntent? = PendingIntent.getBroadcast(
+        context, specs.getValue(kind).request + (if (second) SECOND else 0), Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_KIND, kind.name),
+        flag or PendingIntent.FLAG_IMMUTABLE,
     )
+
+    /** When each reminder is next due. Only times are kept here, never what they're for. */
+    private fun booked(context: Context) = context.getSharedPreferences("alarms", Context.MODE_PRIVATE)
+
+    /** False for the second of a pair of alarms, once the first has been dealt with and the next one booked. */
+    fun stillDue(context: Context, kind: Kind, now: Long = System.currentTimeMillis()) = booked(context).getLong(kind.name, 0L) <= now + 5 * 60_000L
+
+    /** Forgets a time once it has been dealt with, so it isn't shown again. */
+    fun shown(context: Context, kind: Kind) { booked(context).edit().remove(kind.name).commit() }
 
     private fun schedule(context: Context, kind: Kind, enabled: Boolean, minuteOfDay: Int, justFired: Boolean = false) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        am.cancel(pending(context, kind))
-        if (!enabled) return
+        val times = booked(context)
+        val now = System.currentTimeMillis()
+        val due = times.getLong(kind.name, 0L)
+        val dueMinute = java.time.Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+        if (enabled && due > now - LATE_MS && due <= now && dueMinute == minuteOfDay) {
+            // It's due and on its way: opening the app in those few minutes mustn't lose it. The receiver books the next.
+            if (pending(context, kind, false, PendingIntent.FLAG_NO_CREATE) != null) return
+            // The phone has been restarted since, which forgets alarms, so it's shown now.
+            shown(context, kind); fire(context, kind)
+        }
+        for (second in listOf(false, true)) pending(context, kind, second)?.let { am.cancel(it); it.cancel() }
+        if (!enabled) { shown(context, kind); return }
         // The reminder that has just gone off moves on to its next time; a nudge that arrives a little early can't repeat today.
         val from = if (justFired) LocalDateTime.now().plusMinutes(5) else LocalDateTime.now()
         val at = nextAt(minuteOfDay, from).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        // Inexact is fine for a gentle nudge and needs no special permission.
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, kind))
+        // Neither kind of alarm is punctual by itself without asking for a special permission: the first can be an hour late, and
+        // the second waits while the phone is fast asleep. Whichever comes first is used.
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, kind, false)!!)
+        am.setWindow(AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, pending(context, kind, true)!!)
+        times.edit().putLong(kind.name, at).commit()
     }
 
     fun scheduleAll(context: Context, fired: Kind? = null) {
@@ -75,7 +102,7 @@ object Reminders {
         val today = epochDay(now, zone)
         val t = java.time.Instant.ofEpochMilli(now).atZone(zone)
         val ok = ReminderRules.allowed(
-            kind, s, t.hour * 60 + t.minute, today,
+            kind, s, ReminderRules.minuteFor(t.hour * 60 + t.minute, if (kind == Kind.CHECK) s.reminders.checksMinute else s.reminders.dailyMinute), today,
             wroteToday = store.entries.value.any { epochDay(it.time, zone) == today },
             checksDue = Insights.due(store.entries.value, now).isNotEmpty(),
             measureDue = Measures.due(store.measures.value, now),
@@ -118,8 +145,9 @@ object Reminders {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val kind = Reminders.kindOf(intent)
-        kind?.let { Reminders.fire(context, it) }
-        Reminders.scheduleAll(context, kind)
+        val due = kind != null && Reminders.stillDue(context, kind)
+        if (due) { Reminders.fire(context, kind!!); Reminders.shown(context, kind) }
+        Reminders.scheduleAll(context, kind.takeIf { due })
     }
 }
 

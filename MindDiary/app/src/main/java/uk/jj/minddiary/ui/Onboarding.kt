@@ -68,6 +68,8 @@ fun Onboarding(store: Store, platform: Platform) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
     val last = 5
+    // Without this the phone's own Back closed the app.
+    androidx.activity.compose.BackHandler(enabled = page > 0) { page-- }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 18.dp, start = 24.dp, end = 24.dp)) {
             for (i in 0..last) {

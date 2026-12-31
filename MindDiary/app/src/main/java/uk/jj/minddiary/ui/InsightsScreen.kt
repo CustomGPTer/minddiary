@@ -265,9 +265,10 @@ private fun RealityCard(r: Patterns.Reality, t: Float) {
                         start += 360f * n / r.checked * t
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("${r.didntHappen}/${r.checked}", style = Type.title, color = p.low)
-                    Text("didn't come\ntrue as feared", style = Type.small.copy(fontSize = Type.small.fontSize * 0.85f), color = p.inkSoft, textAlign = TextAlign.Center)
+                    // Each line shrinks if it has to, so large text never runs over the ring.
+                    for (line in listOf("didn't come", "true as feared")) FitText(line, Type.small.copy(fontSize = Type.small.fontSize * 0.85f, lineHeight = Type.small.fontSize * 1.15f), p.inkSoft)
                 }
             }
             Spacer(Modifier.width(16.dp))

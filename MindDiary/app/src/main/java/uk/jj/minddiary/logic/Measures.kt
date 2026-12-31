@@ -109,6 +109,9 @@ object ReminderRules {
         else -> minute >= start || minute < end
     }
 
+    /** One that Android delivers a few minutes late still counts as its own time, so it isn't lost to quiet hours that have just begun. */
+    fun minuteFor(now: Int, booked: Int): Int = if (now - booked in 0..15) booked else now
+
     fun shownToday(s: Settings, today: Long) = if (s.reminders.shownDay == today) s.reminders.shownCount else 0
 
     /**

@@ -107,7 +107,11 @@ class Store(private val file: File, private val sealer: Sealer?) {
             // An existing diary that cannot be read right now is not a new diary: say so, write nothing,
             // and keep a copy of the file so nothing is lost whatever happens next.
             _openFailed.value = true
-            runCatching { file.copyTo(File(file.parentFile, file.name + ".unreadable-" + System.currentTimeMillis())) }
+            // One copy is enough: trying again doesn't make another of the same file.
+            runCatching {
+                val copies = file.parentFile?.listFiles().orEmpty().filter { it.name.startsWith(file.name + ".unreadable-") && it.length() == file.length() }
+                if (copies.none { it.readBytes().contentEquals(file.readBytes()) }) file.copyTo(File(file.parentFile, file.name + ".unreadable-" + System.currentTimeMillis()))
+            }
         }
     }
 
@@ -353,6 +357,8 @@ class Store(private val file: File, private val sealer: Sealer?) {
             appTitle = it.appTitle, name = it.name, autoCards = it.autoCards, lessonsRead = it.lessonsRead,
             reminders = it.reminders, measuresOn = it.measuresOn, lockEnabled = it.lockEnabled, lockBiometric = it.lockBiometric, pinHash = it.pinHash, pinSalt = it.pinSalt, pinLength = it.pinLength, screenPrivacy = it.screenPrivacy) }
         undoBytes = null
+        // Copies of an older diary that couldn't be opened are the person's writing too, so they go as well.
+        file.parentFile?.listFiles()?.filter { it.name.startsWith(file.name + ".unreadable-") }?.forEach { runCatching { it.delete() } }
         draft.delete()
         persist()
     }

@@ -94,15 +94,17 @@ fun WinsScreen(store: Store, platform: Platform, nav: Nav) {
     val own by store.wins.collectAsState()
     val all = Wins.all(entries, own)
     var filter by remember { mutableStateOf<Wins.Type?>(null) }
-    var text by remember { mutableStateOf("") }
+    var text by rememberDraft("win") { mutableStateOf("") }
+    var removing by remember { mutableStateOf<Wins.Item?>(null) }
     val reduce = LocalReduceMotion.current
     val count = remember { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(Unit) { if (!reduce) count.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
     val month = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
     val shown = all.filter { filter == null || it.type == filter }
 
+    removing?.let { w -> DeleteDialog("Remove this win?", "It can't be brought back.", "Remove", { removing = null }) { store.deleteWin(w.winId); removing = null } }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Wins and evidence", onBack = { nav.back() })
+        TopBar("Wins and evidence", onBack = leaving(text.isNotBlank()) { nav.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
             val (a, b) = skyColours(p.dark)
             Row(
@@ -146,7 +148,7 @@ fun WinsScreen(store: Store, platform: Platform, nav: Nav) {
                                 Text(w.detail, style = Type.small, color = p.inkSoft, maxLines = 3)
                                 Text(Dates.short(w.time), style = Type.small, color = p.inkFaint)
                             }
-                            if (w.winId != 0L) Box(Modifier.size(40.dp).clip(CircleShape).clickable { store.deleteWin(w.winId) }, contentAlignment = Alignment.Center) {
+                            if (w.winId != 0L) Box(Modifier.size(40.dp).clip(CircleShape).clickable { removing = w }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.Close, "Remove", tint = p.inkFaint, modifier = Modifier.size(18.dp))
                             }
                         }

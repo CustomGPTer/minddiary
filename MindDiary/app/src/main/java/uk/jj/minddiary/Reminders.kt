@@ -84,6 +84,12 @@ object Reminders {
         if (notify(context, kind, s.appTitle)) store.updateSettings { ReminderRules.afterShown(it, today) }
     }
 
+    /** False when notifications are off for the app, or just for this kind of reminder. */
+    fun available(context: Context, kind: Kind): Boolean {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.areNotificationsEnabled() && nm.getNotificationChannel(specs.getValue(kind).channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     private fun notify(context: Context, kind: Kind, title: String): Boolean {
         val spec = specs.getValue(kind)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false

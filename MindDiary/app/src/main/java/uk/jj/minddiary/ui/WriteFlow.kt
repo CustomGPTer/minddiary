@@ -111,7 +111,45 @@ class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
     var pendingFor by mutableStateOf("")
     var pendingAgainst by mutableStateOf("")
 
+    /** A feeling typed but not picked or added yet. */
+    var pendingFeeling by mutableStateOf("")
+    /** The time follows when the writing began, unless the person says otherwise. */
+    var timed by mutableStateOf(false)
+    var began by mutableStateOf(false)
+    var whenIdx by mutableIntStateOf(0)
+
+    /** What a typed feeling would be saved as, or null when it's only a search or reads like a thought. */
+    fun typedFeeling(): Pair<String, String>? {
+        val q = pendingFeeling.trim()
+        if (q.isEmpty()) return null
+        val found = Wheel.search(q)
+        found.firstOrNull { it.first.equals(q, ignoreCase = true) }?.let { return it }
+        return if (found.isEmpty() && !ThoughtOrFeeling.looksLikeThought(q)) q.replaceFirstChar { it.uppercase() } to "other" else null
+    }
+
+    fun words(): org.json.JSONObject = org.json.JSONObject().apply {
+        fun list(l: List<String>) = org.json.JSONArray(l)
+        put("kind", kind.name); id?.let { put("id", it) }; put("time", time); put("timed", timed); put("began", began); put("when", whenIdx)
+        put("situation", situation); put("where", list(where)); put("thoughts", thoughts); put("hot", hot); put("belief", belief); put("touched", beliefTouched); put("after", beliefAfter)
+        put("feelings", org.json.JSONArray().apply { feelings.forEach { put(it.toJson()) } }); put("body", list(body)); put("sens", list(sensations)); put("urges", list(urges))
+        put("did", did); put("helpful", helpful); put("traps", list(traps)); put("for", list(evidenceFor)); put("against", list(evidenceAgainst))
+        put("typedFor", pendingFor); put("typedAgainst", pendingAgainst); put("typedFeeling", pendingFeeling); put("balanced", balanced)
+        put("pred", predText); put("likely", predLikely); put("bad", predBad); put("days", predDays); put("predTouched", predTouched); put("quick", quickLevel)
+    }
+
+    fun read(o: org.json.JSONObject) {
+        fun list(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
+        fun SnapshotStateList<String>.fill(k: String) { val l = list(k); clear(); addAll(l) }
+        kind = Kind.valueOf(o.getString("kind")); id = if (o.has("id")) o.getLong("id") else id; time = o.getLong("time"); timed = o.getBoolean("timed"); began = o.getBoolean("began"); whenIdx = o.getInt("when")
+        situation = o.getString("situation"); where.fill("where"); thoughts = o.getString("thoughts"); hot = o.getString("hot"); belief = o.getInt("belief"); beliefTouched = o.getBoolean("touched"); beliefAfter = o.getInt("after")
+        val f = o.getJSONArray("feelings").let { a -> (0 until a.length()).map { Feeling.fromJson(a.getJSONObject(it)) } }; feelings.clear(); feelings.addAll(f)
+        body.fill("body"); sensations.fill("sens"); urges.fill("urges"); did = o.getString("did"); helpful = o.getString("helpful"); traps.fill("traps"); evidenceFor = list("for"); evidenceAgainst = list("against")
+        pendingFor = o.getString("typedFor"); pendingAgainst = o.getString("typedAgainst"); pendingFeeling = o.getString("typedFeeling"); balanced = o.getString("balanced")
+        predText = o.getString("pred"); predLikely = o.getInt("likely"); predBad = o.getInt("bad"); predDays = o.getInt("days"); predTouched = o.getBoolean("predTouched"); quickLevel = o.getInt("quick")
+    }
+
     fun commitPending() {
+        typedFeeling()?.let { (w, f) -> if (feelings.none { it.word == w }) feelings.add(Feeling(w, f, defaultLevel)); pendingFeeling = "" }
         if (pendingFor.isNotBlank()) { evidenceFor = evidenceFor + pendingFor.trim(); pendingFor = "" }
         if (pendingAgainst.isNotBlank()) { evidenceAgainst = evidenceAgainst + pendingAgainst.trim(); pendingAgainst = "" }
     }
@@ -130,7 +168,7 @@ class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
     /** The thought worked on in the Deep Dive. */
     val focusThought: String get() = hot.takeIf { it.isNotBlank() && thoughts.contains(it) } ?: thoughts.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 
-    fun hasContent() = pendingFor.isNotBlank() || pendingAgainst.isNotBlank() || situation.isNotBlank() || thoughts.isNotBlank() || feelings.isNotEmpty() || balanced.isNotBlank()
+    fun hasContent() = pendingFeeling.isNotBlank() || pendingFor.isNotBlank() || pendingAgainst.isNotBlank() || situation.isNotBlank() || thoughts.isNotBlank() || feelings.isNotEmpty() || balanced.isNotBlank()
 
     /** True when an entry being edited has been changed. */
     fun changedFrom(e: Entry): Boolean = toEntry(e.id, e.edited).copy(edited = 0) != e.copy(edited = 0)
@@ -177,9 +215,9 @@ class Draft(e: Entry?, now: Long, kind: Kind, preset: Int? = null) {
 fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Long?, deepen: Boolean, preset: Int?) {
     val p = LocalPalette.current
     val existing = remember(editId) { editId?.let { id -> store.entries.value.firstOrNull { it.id == id } } }
-    val draft = remember(editId) { Draft(existing, platform.now(), if (deepen) Kind.DEEP else kind, preset) }
+    val draft = rememberDraft("entry") { Draft(existing, platform.now(), if (deepen) Kind.DEEP else kind, preset) }
     val steps = stepsFor(draft.kind)
-    var index by remember(editId) { mutableIntStateOf(if (deepen) steps.indexOf(Step.TRAPS).coerceAtLeast(0) else 0) }
+    var index by rememberDraft("step") { mutableIntStateOf(if (deepen) steps.indexOf(Step.TRAPS).coerceAtLeast(0) else 0) }
     var forward by remember { mutableStateOf(true) }
     var confirmLeave by remember { mutableStateOf(false) }
     val step = steps[index.coerceIn(0, steps.lastIndex)]
@@ -187,7 +225,7 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
 
     // Shown once for each entry that needs it, so a mistaken match earlier in the day never holds back the card
     // for a later entry, and the same entry doesn't bring it up again at every step.
-    var crisisShown by remember(editId) { mutableStateOf(false) }
+    var crisisShown by rememberDraft("crisisShown") { mutableStateOf(false) }
     fun checkCrisis() {
         if (!crisisShown && CrisisPhrases.matches(draft.allText())) {
             crisisShown = true
@@ -201,6 +239,9 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
     fun save() {
         if (saving) return
         draft.commitPending()
+        // Something typed as a feeling that reads like a thought is kept as one, as the page suggests, rather than lost.
+        if (ThoughtOrFeeling.looksLikeThought(draft.pendingFeeling)) draft.thoughts = (draft.thoughts.trimEnd() + "\n" + ThoughtOrFeeling.asThought(draft.pendingFeeling)).trim()
+        draft.pendingFeeling = ""
         checkCrisis()
         val now = platform.now()
         val e = draft.toEntry(draft.id ?: store.nextId(), now)
@@ -221,11 +262,19 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
     }
 
     fun next() { draft.commitPending(); checkCrisis(); forward = true; index++ }
-    fun wouldLose() = if (existing == null) draft.hasContent() else (draft.changedFrom(existing) || draft.pendingFor.isNotBlank() || draft.pendingAgainst.isNotBlank())
+    fun wouldLose() = if (existing == null) draft.hasContent() else (draft.changedFrom(existing) || draft.pendingFeeling.isNotBlank() || draft.pendingFor.isNotBlank() || draft.pendingAgainst.isNotBlank())
     fun leave() { if (wouldLose()) confirmLeave = true else nav.back() }
     fun back() { draft.commitPending(); if (index > 0 && !(deepen && steps[index] == Step.TRAPS && existing == null)) { forward = false; index-- } else leave() }
 
     BackHandler { back() }
+    val kept = LocalDraft.current
+    val lose = wouldLose()
+    // Timed from when something is first written, not from when the page was opened.
+    val starting = existing == null && !draft.began && draft.hasContent()
+    androidx.compose.runtime.SideEffect {
+        kept?.unsaved = lose
+        if (starting) { draft.began = true; if (!draft.timed) draft.time = platform.now() }
+    }
     val reduceMotion = LocalReduceMotion.current
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -298,7 +347,7 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
 
 private fun canGo(step: Step, d: Draft): Boolean = when (step) {
     Step.THOUGHTS -> d.thoughts.isNotBlank()
-    Step.FEELINGS -> d.feelings.isNotEmpty()
+    Step.FEELINGS -> d.feelings.isNotEmpty() || d.typedFeeling() != null
     else -> true
 }
 
@@ -346,8 +395,7 @@ private fun SituationStep(d: Draft, now: Long) {
             // One calendar day back at the same clock time, so a clock change never lands on the wrong day.
             else -> java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).minusDays(1).toInstant().toEpochMilli()
         }
-        var chosen by remember { mutableIntStateOf(if (d.time < now - 12 * 3_600_000L) 2 else if (d.time < now - 60_000) 1 else 0) }
-        Segmented(opts, chosen) { i -> chosen = i; d.time = timeFor(i) }
+        Segmented(opts, d.whenIdx) { i -> d.whenIdx = i; d.timed = i != 0; d.time = timeFor(i) }
     }
 }
 
@@ -383,7 +431,7 @@ fun beliefWord(v: Int) = when {
 private fun FeelingsStep(d: Draft) {
     val p = LocalPalette.current
     StepHeader("What did I feel?", "Pick as many as fit, then rate each one. Feelings are usually one word.")
-    var q by remember { mutableStateOf("") }
+    var q by d::pendingFeeling
     Field(q, { q = it }, "Search feelings", single = true, tag = "feeling_search")
     val found = Wheel.search(q)
     if (q.isNotBlank()) {

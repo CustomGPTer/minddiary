@@ -222,6 +222,10 @@ object Help {
         Line("Shout", "Free 24/7 text support. Text SHOUT.", "text", "85258"),
         Line("999", "If you or someone else is in immediate danger.", "call", "999"),
     )
+
+    /** Outside the UK the local emergency number comes first, and the UK's own isn't shown. */
+    fun linesFor(country: String): List<Line> = if (Emergency.isUk(country)) lines
+        else listOf(Line("Emergency services", "If you or someone else is in immediate danger where you are.", "call", Emergency.numberFor(country))) + lines.filter { it.number != "999" }
 }
 
 /** Telling thoughts and feelings apart, a core CBT skill. */

@@ -83,7 +83,7 @@ fun ToolsScreen(store: Store, platform: Platform, nav: Nav) {
         SectionLabel("Therapy")
         ToolCard(Icons.Outlined.PictureAsPdf, "Report for my therapist", "A PDF of your diary, with only what you choose", familyColor("fearful", p.dark), "tool_report") { nav.go(Route.Report) }
         SectionLabel("Support")
-        ToolCard(Icons.Outlined.Call, "Help lines", "Samaritans, NHS 111, Shout and 999", familyColor("sad", p.dark), "tool_help") { nav.go(Route.Help) }
+        ToolCard(Icons.Outlined.Call, "Help lines", "Samaritans, NHS 111, Shout and ${uk.jj.minddiary.logic.Emergency.numberFor(platform.country)}", familyColor("sad", p.dark), "tool_help") { nav.go(Route.Help) }
         Gap(10.dp)
         ToolCard(Icons.Outlined.Lock, "Your privacy", "What stays on this phone, and how it's protected", familyColor("drained", p.dark), "tool_privacy") { nav.go(Route.Privacy) }
         Gap(28.dp)

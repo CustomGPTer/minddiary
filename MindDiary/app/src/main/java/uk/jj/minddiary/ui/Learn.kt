@@ -166,7 +166,9 @@ fun MeasuresScreen(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
     val s by store.settings.collectAsState()
     val all by store.measures.collectAsState()
-    val now = platform.now()
+    val now = seenNow(platform)
+    var removing by remember { mutableStateOf<Measure?>(null) }
+    removing?.let { m -> DeleteDialog("Remove these answers?", "Your ${Measures.title(m.kind)} answers from ${Dates.short(m.time)}. They can't be brought back.", "Remove", { removing = null }) { store.deleteMeasure(m.id); removing = null } }
     Column(Modifier.fillMaxSize()) {
         TopBar("Weekly questions", onBack = { nav.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
@@ -197,7 +199,10 @@ fun MeasuresScreen(store: Store, platform: Platform, nav: Nav) {
                             Spacer(Modifier.weight(1f))
                             Pill(band.name, bandColor(band.level))
                         }
-                        Text(Dates.short(last.time), style = Type.small, color = p.inkFaint)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Dates.short(last.time), style = Type.small, color = p.inkFaint, modifier = Modifier.weight(1f))
+                            TextButtonCalm("Remove", Modifier.testTag("remove_$kind")) { removing = last }
+                        }
                         if (list.size >= 2) { Gap(12.dp); ScoreChart(list, kind) }
                         Measures.change(last, list.getOrNull(list.size - 2))?.let { Gap(8.dp); Text(it, style = Type.smallMedium, color = p.ink) }
                     }
@@ -231,14 +236,14 @@ private fun ScoreChart(list: List<Measure>, kind: String) {
 @Composable
 fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
-    val phq = remember { mutableStateListOf<Int>() }
-    val gad = remember { mutableStateListOf<Int>() }
-    var difficulty by remember { mutableStateOf<Int?>(null) }
-    var step by remember { mutableIntStateOf(0) }
+    val phq = rememberDraft("phq") { mutableStateListOf<Int>() }
+    val gad = rememberDraft("gad") { mutableStateListOf<Int>() }
+    var difficulty by rememberDraft("difficulty") { mutableStateOf<Int?>(null) }
+    var step by rememberDraft("step") { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
     var saved by remember { mutableStateOf<Pair<Measure, Measure>?>(null) }
     /** The answer to the PHQ-9's last question that the support card was last shown for. */
-    var supportedFor by remember { mutableStateOf<Int?>(null) }
+    var supportedFor by rememberDraft("supportedFor") { mutableStateOf<Int?>(null) }
     val total = 9 + 1 + 7
     fun answer(v: Int) {
         forward = true
@@ -264,8 +269,9 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
         } else step++
     }
     val done = saved
-    fun goBack() { if (done == null && step > 0) { forward = false; step-- } else nav.back() }
-    androidx.activity.compose.BackHandler { goBack() }
+    val stepBack: (() -> Unit)? = if (done == null && step > 0) ({ forward = false; step-- }) else null
+    val close = leaving(done == null && phq.isNotEmpty(), stepBack) { nav.back() }
+    fun goBack() { stepBack?.invoke() ?: close() }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (done == null) "Weekly questions" else "Your answers", onBack = { goBack() })
         if (done == null) {
@@ -351,6 +357,10 @@ fun RemindersScreen(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
     val s by store.settings.collectAsState()
     val r = s.reminders
+    var blocked by remember { mutableStateOf(emptySet<uk.jj.minddiary.logic.ReminderRules.Kind>()) }
+    fun look() { blocked = uk.jj.minddiary.logic.ReminderRules.Kind.entries.filterNot { platform.reminderAllowed(it) }.toSet() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(platform) { look(); onPauseOrDispose {} }
+    val held = listOf(r.daily to uk.jj.minddiary.logic.ReminderRules.Kind.DAILY, r.checks to uk.jj.minddiary.logic.ReminderRules.Kind.CHECK, (r.measures && s.measuresOn) to uk.jj.minddiary.logic.ReminderRules.Kind.MEASURE).any { (on, k) -> on && k in blocked }
     fun set(f: (uk.jj.minddiary.data.ReminderSettings) -> uk.jj.minddiary.data.ReminderSettings) {
         store.updateSettings { it.copy(reminders = f(it.reminders)) }; platform.scheduleReminders()
     }
@@ -362,6 +372,13 @@ fun RemindersScreen(store: Store, platform: Platform, nav: Nav) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
             Text("All reminders are off unless you turn them on. They never mention thoughts or feelings, so nothing private shows on your lock screen.", style = Type.body, color = p.inkSoft)
             Gap(16.dp)
+            if (held) {
+                CalmCard(Modifier.fillMaxWidth().testTag("reminders_blocked"), border = p.accent, padding = PaddingValues(16.dp)) {
+                    Text("Android is holding these back", style = Type.bodyMedium, color = p.ink)
+                    Text("Notifications are off for this app in your phone's settings, so a reminder that's on here can't appear.", style = Type.small, color = p.inkSoft)
+                }
+                Gap(12.dp)
+            }
             ReminderCard("Daily moment", "\"A moment for you, whenever you're ready.\" Skipped on days you've already written.", r.daily, r.dailyMinute, "rem_daily",
                 onToggle = { v -> if (v) turnOn { it.copy(daily = true) } else set { it.copy(daily = false) } }, onTime = { m -> set { it.copy(dailyMinute = m) } })
             Gap(10.dp)

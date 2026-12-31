@@ -118,13 +118,13 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
     val s by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120), label = "press")
     val bg by animateColorAsState(if (enabled) (color ?: p.ink) else p.inset, label = "bg")
     Row(
-        modifier.scale(s).height(58.dp).clip(CircleShape).background(bg)
+        modifier.scale(s).heightIn(min = 58.dp).clip(CircleShape).background(bg)
             .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = if (enabled) p.onInk else p.inkFaint, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
-        Text(text, style = Type.button, color = if (enabled) p.onInk else p.inkFaint)
+        Text(text, style = Type.button, color = if (enabled) p.onInk else p.inkFaint, textAlign = TextAlign.Center)
     }
 }
 
@@ -132,11 +132,11 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        modifier.height(54.dp).clip(CircleShape).border(1.5.dp, p.line, CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp),
+        modifier.heightIn(min = 54.dp).clip(CircleShape).border(1.5.dp, p.line, CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = p.ink, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = Type.button.copy(fontSize = Type.button.fontSize * 0.94f), color = p.ink)
+        Text(text, style = Type.button.copy(fontSize = Type.button.fontSize * 0.94f), color = p.ink, textAlign = TextAlign.Center)
     }
 }
 

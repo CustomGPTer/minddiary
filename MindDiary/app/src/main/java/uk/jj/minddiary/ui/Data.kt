@@ -231,11 +231,12 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
     val scope = rememberCoroutineScope()
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
-    var backupMsg by remember { mutableStateOf<String?>(null) }
-    var picked by remember { mutableStateOf<ByteArray?>(null) }
+    // Kept with the page rather than its drawing, so a file chosen while the screen is rebuilt still arrives.
+    var backupMsg by rememberDraft("backupMsg") { mutableStateOf<String?>(null) }
+    var picked by rememberDraft("picked") { mutableStateOf<ByteArray?>(null) }
     var rpw by remember { mutableStateOf("") }
-    var opened by remember { mutableStateOf<ByteArray?>(null) }
-    var restoreMsg by remember { mutableStateOf<String?>(null) }
+    var opened by rememberDraft("opened") { mutableStateOf<ByteArray?>(null) }
+    var restoreMsg by rememberDraft("restoreMsg") { mutableStateOf<String?>(null) }
     var undo by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
 

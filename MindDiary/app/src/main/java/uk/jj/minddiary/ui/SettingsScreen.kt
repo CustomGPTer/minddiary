@@ -145,7 +145,7 @@ fun SettingsScreen(store: Store, platform: Platform, nav: Nav) {
 
             SectionLabel("Support")
             CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
-                ListRow(Icons.Outlined.Call, "Help lines", "Samaritans, NHS 111, Shout and 999") { nav.go(Route.Help) }
+                ListRow(Icons.Outlined.Call, "Help lines", "Samaritans, NHS 111, Shout and ${uk.jj.minddiary.logic.Emergency.numberFor(platform.country)}") { nav.go(Route.Help) }
             }
 
             SectionLabel("Your data")
@@ -236,13 +236,13 @@ fun LauncherIconPreview(icon: String, size: Dp) {
 fun AppIconScreen(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
     val s by store.settings.collectAsState()
-    var icon by remember { mutableStateOf(s.launcherIcon) }
-    var name by remember { mutableStateOf(s.launcherName) }
-    var title by remember { mutableStateOf(s.appTitle) }
+    var icon by rememberDraft("icon") { mutableStateOf(s.launcherIcon) }
+    var name by rememberDraft("name") { mutableStateOf(s.launcherName) }
+    var title by rememberDraft("title") { mutableStateOf(s.appTitle) }
     var confirm by remember { mutableStateOf(false) }
     val changed = icon != s.launcherIcon || name != s.launcherName
     Column(Modifier.fillMaxSize()) {
-        TopBar("Name and icon", onBack = { nav.back() })
+        TopBar("Name and icon", onBack = leaving(changed || title.trim().ifBlank { "Mind Diary" } != s.appTitle) { nav.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Gap(8.dp)

@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -24,12 +25,19 @@ import uk.jj.minddiary.ui.Platform
 
 class MainActivity : FragmentActivity() {
 
-    private val gate = LockGate()
-    private val nav = Nav()
-    private var stoppedAt = 0L
-    private var permissionCallback: ((Boolean) -> Unit)? = null
+    /** What has to outlast this screen being built again, which Android does when the text size or language changes. */
+    class Held : androidx.lifecycle.ViewModel() {
+        val gate = LockGate()
+        val nav = Nav()
+        var begun = false
+        var stoppedAt = 0L
+        var permissionCallback: ((Boolean) -> Unit)? = null
+    }
+    private val held: Held by viewModels()
+    private val gate get() = held.gate
+    private val nav get() = held.nav
     private val permissionLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
-        permissionCallback?.invoke(ok); permissionCallback = null
+        held.permissionCallback?.invoke(ok); held.permissionCallback = null
     }
 
     private val createDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -124,10 +132,12 @@ class MainActivity : FragmentActivity() {
             if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 onResult(true); return
             }
-            permissionCallback = onResult
+            held.permissionCallback = onResult
             permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
         override fun scheduleReminders() = Reminders.scheduleAll(this@MainActivity)
+        override fun reminderAllowed(kind: uk.jj.minddiary.logic.ReminderRules.Kind) = Reminders.available(this@MainActivity, kind)
+        override val country: String get() = country(this@MainActivity)
         override val versionName: String = BuildConfig.VERSION_NAME
     }
 
@@ -139,7 +149,13 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val store = (application as MindDiaryApp).store
-        gate.locked = store.settings.value.lockEnabled
+        if (!held.begun) {
+            held.begun = true
+            gate.locked = store.settings.value.lockEnabled
+            // Closed by Android while it was out of sight: what was half-written is opened again. Closed by the person, it's let go.
+            val draft = store.takeDraft()
+            if (savedInstanceState != null && store.settings.value.onboarded) draft?.let { nav.unpack(it) }
+        }
         // Screen privacy: hides the app in the recent-apps view and blocks screenshots, unless the person turns it off.
         lifecycleScope.launch {
             store.settings.collect { s ->
@@ -151,7 +167,8 @@ class MainActivity : FragmentActivity() {
         // A report shared earlier was copied here for the app it went to. Clear it out on a fresh start.
         if (savedInstanceState == null) runCatching { java.io.File(cacheDir, "shared").listFiles()?.forEach { it.delete() } }
         val opened = intent?.getStringExtra(Reminders.EXTRA_OPEN) != null
-        handleOpen(intent)
+        // Only what opened the app this time, not a tap from before Android closed it.
+        if (savedInstanceState == null) handleOpen(intent)
         setContent { MindDiaryRoot(store, platform, gate, nav, showSplash = savedInstanceState == null && !opened) }
     }
 
@@ -166,9 +183,9 @@ class MainActivity : FragmentActivity() {
         val store = (application as MindDiaryApp).store
         i.removeExtra(Reminders.EXTRA_OPEN)
         if (!store.settings.value.onboarded) return
-        // Writing in progress is never thrown away by a reminder or the widget: the entry stays open.
-        if (nav.top is uk.jj.minddiary.ui.Route.Write) {
-            runCatching { android.widget.Toast.makeText(this, "Finish or close the entry you're writing first.", android.widget.Toast.LENGTH_LONG).show() }
+        // Anything half-finished, on any page, is never thrown away by a reminder or the widget: it stays open.
+        if (nav.unsaved) {
+            runCatching { android.widget.Toast.makeText(this, "Finish or close what you're writing first.", android.widget.Toast.LENGTH_LONG).show() }
             return
         }
         nav.home()
@@ -183,13 +200,21 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        stoppedAt = SystemClock.elapsedRealtime()
-        (application as MindDiaryApp).store.flush()
+        held.stoppedAt = SystemClock.elapsedRealtime()
+        val store = (application as MindDiaryApp).store
+        store.flush()
+        store.keepDraft(if (isFinishing) null else runCatching { nav.pack() }.getOrNull())
     }
 
     override fun onStart() {
         super.onStart()
         val store = (application as MindDiaryApp).store
-        if (store.settings.value.lockEnabled && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 30_000) gate.locked = true
+        if (store.settings.value.lockEnabled && held.stoppedAt > 0 && SystemClock.elapsedRealtime() - held.stoppedAt > 30_000) gate.locked = true
     }
+}
+
+/** The country the phone is in: from the network, then the SIM, then its own settings. Needs no permission. */
+fun country(c: android.content.Context): String {
+    val tm = c.getSystemService(android.telephony.TelephonyManager::class.java)
+    return listOf(tm?.networkCountryIso, tm?.simCountryIso, c.resources.configuration.locales[0]?.country).firstOrNull { !it.isNullOrBlank() }?.uppercase(java.util.Locale.ROOT) ?: ""
 }

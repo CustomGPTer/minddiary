@@ -115,11 +115,18 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
     val s by store.settings.collectAsState()
     val cards = all.sortedWith(compareByDescending<Card> { it.favourite }.thenByDescending { it.created })
     val state = rememberPagerState { cards.size }
-    var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Card?>(null) }
+    var adding by rememberDraft("adding") { mutableStateOf(false) }
+    var editingId by rememberDraft("editing") { mutableStateOf(0L) }
+    var text by rememberDraft("text") { mutableStateOf("") }
+    val editing = all.firstOrNull { it.id == editingId }
+    val half = (adding || editing != null) && text.trim() != (editing?.text ?: "")
+    fun edit(c: Card) { adding = false; editingId = c.id; text = c.text }
+    fun shut() { adding = false; editingId = 0; text = "" }
+    var swap by remember { mutableStateOf<Card?>(null) }
+    swap?.let { c -> DeleteDialog("Leave this card?", "What you've written on it won't be kept.", "Leave it", { swap = null }) { edit(c); swap = null } }
     var deleting by remember { mutableStateOf<Card?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Coping cards", onBack = { nav.back() })
+        TopBar("Coping cards", onBack = leaving(half) { nav.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             Text("Your own fairer thoughts, ready for when it's hard. Swipe through them, or read one slowly.", style = Type.body, color = p.inkSoft, modifier = Modifier.padding(horizontal = 22.dp))
             Gap(18.dp)
@@ -143,7 +150,7 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
                             Icon(if (current.favourite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, "Favourite", tint = if (current.favourite) familyColor("sad", p.dark) else p.inkSoft)
                         }
                         Spacer(Modifier.width(18.dp))
-                        IconButton(onClick = { editing = current }) { Icon(Icons.Outlined.Edit, "Edit", tint = p.inkSoft) }
+                        IconButton(onClick = { if (half && editing?.id != current.id) swap = current else if (editing?.id != current.id) edit(current) }, modifier = Modifier.testTag("edit_card")) { Icon(Icons.Outlined.Edit, "Edit", tint = p.inkSoft) }
                         Spacer(Modifier.width(18.dp))
                         IconButton(onClick = { deleting = current }) { Icon(Icons.Outlined.DeleteOutline, "Remove", tint = p.inkSoft) }
                     }
@@ -152,7 +159,6 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
             Column(Modifier.padding(horizontal = 22.dp)) {
                 Gap(10.dp)
                 if (adding || editing != null) {
-                    var text by remember(editing, adding) { mutableStateOf(editing?.text ?: "") }
                     CalmCard(Modifier.fillMaxWidth()) {
                         Text(if (editing != null) "Edit card" else "A new coping card", style = Type.heading, color = p.ink)
                         Text("Something true and kind to read when your mind is loud.", style = Type.small, color = p.inkSoft)
@@ -160,16 +166,16 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
                         Field(text, { text = it.take(240) }, "When I feel like this, I remind myself…", minHeight = 110.dp, tag = "card_text")
                         Gap(10.dp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButtonCalm("Cancel") { adding = false; editing = null }
+                            TextButtonCalm("Cancel") { shut() }
                             Spacer(Modifier.weight(1f))
                             PrimaryButton("Save card", Modifier.testTag("card_save"), enabled = text.isNotBlank()) {
                                 val e = editing
                                 if (e != null) store.saveCard(e.copy(text = text.trim())) else store.saveCard(Card(store.nextId(), text.trim(), platform.now()))
-                                adding = false; editing = null
+                                shut()
                             }
                         }
                     }
-                } else PrimaryButton("Write my own card", Modifier.fillMaxWidth().testTag("add_card")) { adding = true }
+                } else PrimaryButton("Write my own card", Modifier.fillMaxWidth().testTag("add_card")) { editingId = 0; text = ""; adding = true }
                 Gap(16.dp)
                 CalmCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
                     ListRow(null, "Add balanced thoughts automatically", "Each deep dive's balanced thought becomes a card", trailing = {

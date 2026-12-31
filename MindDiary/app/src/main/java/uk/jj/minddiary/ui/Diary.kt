@@ -68,7 +68,7 @@ internal fun searchText(e: uk.jj.minddiary.data.Entry): String = listOf(
 fun DiaryScreen(store: Store, platform: Platform, nav: Nav) {
     val p = LocalPalette.current
     val entries by store.entries.collectAsState()
-    val now = platform.now()
+    val now = seenNow(platform)
     var filter by nav::diaryFilter
     var searching by nav::diarySearching
     var q by nav::diaryQuery
@@ -174,6 +174,8 @@ fun DetailScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
                         pr.actualBadness?.let { Text("Actually $it/10 bad", style = Type.small, color = p.inkSoft) }
                         pr.coped?.let { Text("Coped $it/10", style = Type.small, color = p.inkSoft) }
                         if (pr.note.isNotBlank()) Text(pr.note, style = Type.body, color = p.ink)
+                        Gap(8.dp)
+                        SecondaryButton("Change what happened", Modifier.fillMaxWidth().testTag("recheck")) { nav.go(Route.Check(e.id)) }
                     } else {
                         SecondaryButton(if (pr.checkAt <= now) "What really happened?" else "Check early", Modifier.fillMaxWidth()) { nav.go(Route.Check(e.id)) }
                     }
@@ -217,13 +219,15 @@ fun CheckScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
     val e = remember(id) { store.entries.value.firstOrNull { it.id == id } }
     val pr = e?.prediction
     if (e == null || pr == null) { LaunchedEffect(Unit) { nav.backFrom(Route.Check(id)) }; return }
-    var outcome by remember { mutableStateOf(pr.outcome) }
-    var bad by remember { mutableIntStateOf(pr.actualBadness ?: (pr.badness / 2)) }
-    var coped by remember { mutableIntStateOf(pr.coped ?: 6) }
-    var note by remember { mutableStateOf(pr.note) }
+    var outcome by rememberDraft("outcome") { mutableStateOf(pr.outcome) }
+    var bad by rememberDraft("bad") { mutableIntStateOf(pr.actualBadness ?: (pr.badness / 2)) }
+    var coped by rememberDraft("coped") { mutableIntStateOf(pr.coped ?: 6) }
+    var note by rememberDraft("note") { mutableStateOf(pr.note) }
     var done by remember { mutableStateOf(false) }
+    val altered = changed(outcome, bad, coped, note)
+    val close = leaving(altered && !done) { nav.back() }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Check a prediction", onBack = { nav.back() })
+        TopBar(if (pr.checked) "What happened" else "Check a prediction", onBack = close)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             if (!done) {
                 QuoteCard(pr.text, "On ${Dates.short(e.time)} I was afraid that")
@@ -279,8 +283,8 @@ fun CheckScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
                 val happened = outcome == Outcome.PARTLY || outcome == Outcome.YES
                 val rated = happened || outcome == Outcome.BETTER
                 val latest = store.entries.value.firstOrNull { it.id == e.id } ?: e
-                store.saveEntry(latest.copy(prediction = pr.copy(outcome = outcome, actualBadness = if (rated) bad else null, coped = if (happened) coped else null, note = note.trim(), checkedAt = platform.now())))
-                done = true
+                store.saveEntry(latest.copy(prediction = pr.copy(outcome = outcome, actualBadness = if (rated) bad else null, coped = if (happened) coped else null, note = note.trim(), checkedAt = if (pr.checked) pr.checkedAt else platform.now())))
+                if (pr.checked) nav.back() else done = true
             } else PrimaryButton("Done", Modifier.fillMaxWidth().testTag("done")) { nav.back() }
         }
     }

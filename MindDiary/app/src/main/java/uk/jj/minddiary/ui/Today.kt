@@ -82,10 +82,10 @@ fun TodayScreen(store: Store, platform: Platform, nav: Nav) {
     val entries by store.entries.collectAsState()
     val moods by store.moods.collectAsState()
     val s by store.settings.collectAsState()
-    val now = platform.now()
+    val now = seenNow(platform)
     val todays = Insights.latestMood(moods, now)
-    var level by remember { mutableIntStateOf(todays?.level ?: 3) }
-    var logged by remember { mutableStateOf(todays != null) }
+    var level by remember(epochDay(now), todays?.id) { mutableIntStateOf(todays?.level ?: 3) }
+    var logged by remember(epochDay(now), todays?.id) { mutableStateOf(todays != null) }
     val due = Insights.due(entries, now)
     val headline = Insights.headline(entries, now)
 
@@ -129,6 +129,7 @@ fun TodayScreen(store: Store, platform: Platform, nav: Nav) {
                     if (logged && todays != null) "Logged at ${Dates.clock(todays.time)}" else "0 is none, 10 is overwhelming",
                     style = Type.small, color = if (p.dark) Color(0xFFD5CDE3) else Color(0xFF4A4350), modifier = Modifier.weight(1f),
                 )
+                if (logged && todays != null) TextButtonCalm("Remove", Modifier.testTag("remove_mood"), color = if (p.dark) Color(0xFFF4EFF6) else Color(0xFF2A2433)) { store.deleteMood(todays.id) }
                 if (!logged) Box(
                     Modifier.clip(CircleShape).background(if (p.dark) Color(0xFFF4EFF6) else Color(0xFF2A2433)).clickable {
                         val m = Mood(todays?.id ?: store.nextId(), platform.now(), level)
@@ -460,7 +461,8 @@ fun SupportSheet(platform: Platform, onClose: () -> Unit) {
 @Composable
 fun HelpLines(platform: Platform) {
     val p = LocalPalette.current
-    Help.lines.forEach { l ->
+    if (!uk.jj.minddiary.logic.Emergency.isUk(platform.country)) Text("Samaritans, NHS 111 and Shout are UK services.", style = Type.small, color = p.inkSoft, modifier = Modifier.padding(bottom = 10.dp))
+    Help.linesFor(platform.country).forEach { l ->
         CalmCard(Modifier.fillMaxWidth().padding(bottom = 10.dp), onClick = { if (l.action == "call") platform.dial(l.number) else platform.text(l.number, "SHOUT") }, padding = PaddingValues(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBubble(if (l.action == "call") Icons.Outlined.Call else Icons.Outlined.Sms, 44.dp, tint = p.accent, bg = p.accentSoft)

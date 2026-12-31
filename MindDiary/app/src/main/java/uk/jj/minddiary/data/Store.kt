@@ -259,6 +259,22 @@ class Store(private val file: File, private val sealer: Sealer?) {
         }.getOrElse { tmp.delete(); false }
     }
 
+    private val draft = File(file.parentFile, file.name + ".draft")
+
+    /** Keeps what's half-written while the app is out of sight, encrypted like the diary, in case Android closes the app. */
+    fun keepDraft(text: String?) {
+        runCatching {
+            if (text == null || _openFailed.value) draft.delete()
+            else { val b = text.toByteArray(Charsets.UTF_8); draft.writeBytes(if (sealer == null) byteArrayOf('P'.code.toByte()) + b else byteArrayOf('E'.code.toByte()) + sealer.seal(b)) }
+        }.onFailure { draft.delete() }
+    }
+
+    /** What was half-written, once. */
+    fun takeDraft(): String? = runCatching {
+        if (!draft.exists()) null
+        else { val raw = draft.readBytes(); val b = raw.copyOfRange(1, raw.size); String(if (raw[0] == 'E'.code.toByte()) sealer!!.open(b) else b, Charsets.UTF_8) }
+    }.getOrNull().also { draft.delete() }
+
     /** Waits for pending writes. True when everything so far reached storage. */
     fun flush(): Boolean { io.submit {}.get(); return lastWriteOk && !_openFailed.value }
 
@@ -337,6 +353,7 @@ class Store(private val file: File, private val sealer: Sealer?) {
             appTitle = it.appTitle, name = it.name, autoCards = it.autoCards, lessonsRead = it.lessonsRead,
             reminders = it.reminders, measuresOn = it.measuresOn, lockEnabled = it.lockEnabled, lockBiometric = it.lockBiometric, pinHash = it.pinHash, pinSalt = it.pinSalt, pinLength = it.pinLength, screenPrivacy = it.screenPrivacy) }
         undoBytes = null
+        draft.delete()
         persist()
     }
 

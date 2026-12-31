@@ -76,6 +76,10 @@ interface Platform {
     /** Lets the person pick a file and returns its bytes. */
     fun openDocument(onBytes: (ByteArray?) -> Unit) { onBytes(null) }
     fun scheduleReminders() {}
+    /** False when Android is holding this reminder back, whatever the switch in the app says. */
+    fun reminderAllowed(kind: uk.jj.minddiary.logic.ReminderRules.Kind): Boolean = true
+    /** The country the phone is in, for the emergency number. Empty when it can't be told. */
+    val country: String get() = "GB"
     /** Removes reports kept for apps they were shared with. */
     fun clearShared() {}
     val versionName: String
@@ -109,7 +113,62 @@ sealed interface Route {
     data object Backup : Route
 }
 
+/** Pages that can be opened again after Android closed the app, as words. */
+private fun Route.words(): org.json.JSONArray? {
+    fun a(vararg v: Any?) = org.json.JSONArray().apply { v.forEach { put(it ?: org.json.JSONObject.NULL) } }
+    return when (this) {
+        Route.Tabs -> a("tabs"); is Route.Write -> a("write", kind.name, editId, deepen, preset); is Route.Detail -> a("detail", id); is Route.Check -> a("check", id)
+        Route.Settings -> a("settings"); Route.AppIcon -> a("icon"); Route.Cards -> a("cards"); Route.Wins -> a("wins"); Route.Measures -> a("measures"); is Route.Questions -> a("questions", start)
+        else -> null
+    }
+}
+
+private fun routeOf(w: org.json.JSONArray): Route? = runCatching {
+    fun long(i: Int) = if (w.isNull(i)) null else w.getLong(i)
+    fun int(i: Int) = if (w.isNull(i)) null else w.getInt(i)
+    when (w.getString(0)) {
+        "tabs" -> Route.Tabs; "write" -> Route.Write(Kind.valueOf(w.getString(1)), long(2), w.getBoolean(3), int(4)); "detail" -> Route.Detail(long(1)!!); "check" -> Route.Check(long(1)!!)
+        "settings" -> Route.Settings; "icon" -> Route.AppIcon; "cards" -> Route.Cards; "wins" -> Route.Wins; "measures" -> Route.Measures; "questions" -> Route.Questions(int(1)!!)
+        else -> null
+    }
+}.getOrNull()
+
+val LocalDraft = androidx.compose.runtime.staticCompositionLocalOf<Kept?> { null }
+
+/** Like remember, for something typed or chosen: it's still there after another page, the app lock or a change of text size. */
+@Composable
+internal fun <T : Any> rememberDraft(field: String, initial: () -> T): T {
+    val draft = LocalDraft.current
+    return remember(draft, field) { draft?.get(field, initial) ?: initial() }
+}
+
 open class Nav {
+    private val drafts = mutableMapOf<Route, Kept>()
+    fun draft(route: Route): Kept? = if (route in stack) drafts.getOrPut(route) { Kept() } else null
+    private fun discard(route: Route) { drafts.remove(route)?.clear() }
+
+    /** True while any open page holds something that hasn't been saved. */
+    val unsaved: Boolean get() = stack.any { drafts[it]?.unsaved == true }
+
+    /** The open pages and what's half-finished on them, or null when there's nothing to lose. */
+    fun pack(): String? {
+        if (!unsaved) return null
+        val a = org.json.JSONArray()
+        stack.forEach { r -> r.words()?.let { w -> a.put(org.json.JSONObject().put("at", w).put("kept", drafts[r]?.pack()).put("unsaved", drafts[r]?.unsaved == true)) } }
+        return org.json.JSONObject().put("version", uk.jj.minddiary.BuildConfig.VERSION_CODE).put("tab", tab).put("screens", a).toString()
+    }
+
+    /** Opens again what [pack] put away. What an older version wrote is let go. */
+    fun unpack(text: String) {
+        val o = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return
+        if (o.optInt("version") != uk.jj.minddiary.BuildConfig.VERSION_CODE) return
+        val a = o.optJSONArray("screens") ?: return
+        val back = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { x -> x.optJSONArray("at")?.let(::routeOf)?.let { it to Kept(x.optJSONObject("kept"), x.optBoolean("unsaved")) } } }
+        if (back.none { it.second.unsaved }) return
+        drafts.clear(); stack.clear(); stack.add(Route.Tabs); tab = o.optInt("tab").coerceIn(0, 3)
+        back.forEach { (r, k) -> if (r != Route.Tabs && r !in stack) { stack.add(r); drafts[r] = k } }
+    }
+
     val stack = mutableStateListOf<Route>(Route.Tabs)
     var tab by mutableIntStateOf(0)
     /** The Diary tab's search, filter and place in the list, kept while an entry is open and on return. */
@@ -121,11 +180,11 @@ open class Nav {
     var support by mutableStateOf(false)
     val top get() = stack.last()
     open fun go(r: Route) { stack.add(r) }
-    open fun replace(r: Route) { stack.removeAt(stack.lastIndex); stack.add(r) }
-    open fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else if (tab != 0) { tab = 0; true } else false
+    open fun replace(r: Route) { discard(top); stack.removeAt(stack.lastIndex); stack.add(r) }
+    open fun back(): Boolean = if (stack.size > 1) { discard(top); stack.removeAt(stack.lastIndex); true } else if (tab != 0) { tab = 0; true } else false
     /** Goes back only if this screen is still the one showing. A screen that is fading out after its own data went away must not go back twice. */
     fun backFrom(r: Route) { if (top == r) back() }
-    open fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); tab = 0 }
+    open fun home() { drafts.clear(); while (stack.size > 1) stack.removeAt(stack.lastIndex); tab = 0 }
 }
 
 class LockGate { var locked by mutableStateOf(false) }
@@ -168,7 +227,10 @@ fun MindDiaryRoot(
                                         else (fadeIn(tween(260)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith fadeOut(tween(160))
                                     },
                                     label = "route",
-                                ) { route -> RouteContent(route, store, platform, nav) }
+                                ) { route ->
+                                    val draft = remember(nav, route) { nav.draft(route) }
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalDraft provides draft) { RouteContent(route, store, platform, nav) }
+                                }
                             }
                         }
                     }
@@ -246,14 +308,15 @@ private fun TabsHost(store: Store, platform: Platform, nav: Nav) {
 private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, icon: ImageVector, selectedIcon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.weight(1f).testTag("tab_$label").clip(CircleShape)
+        Modifier.weight(1f).testTag("tab_$label").clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.clip(CircleShape).background(if (selected) p.accentSoft else p.surface).padding(horizontal = 18.dp, vertical = 4.dp)) {
             Icon(if (selected) selectedIcon else icon, label, tint = if (selected) p.accent else p.inkSoft, modifier = Modifier.size(24.dp))
         }
-        Text(label, style = Type.small.copy(fontSize = Type.small.fontSize * 0.9f), color = if (selected) p.ink else p.inkSoft)
+        val size = Type.small.fontSize * 0.9f
+        Text(label, style = Type.small.copy(fontSize = size), color = if (selected) p.ink else p.inkSoft, maxLines = 1, softWrap = false, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = size * 0.5f, maxFontSize = size, stepSize = size * 0.02f))
     }
 }
 

@@ -65,7 +65,7 @@ fun InsightsScreen(store: Store, platform: Platform, nav: Nav) {
     val allEntries by store.entries.collectAsState()
     val allMoods by store.moods.collectAsState()
     val own by store.wins.collectAsState()
-    val now = platform.now()
+    val now = seenNow(platform)
     var range by remember { mutableStateOf(Patterns.Range.MONTH) }
     val entries = Patterns.inRange(allEntries, range, now)
     val moods = Patterns.moodsInRange(allMoods, range, now)

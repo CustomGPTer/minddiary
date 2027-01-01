@@ -22,8 +22,8 @@ android {
         applicationId = "uk.jj.minddiary"
         minSdk = 29
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.0.7"
+        versionCode = 12
+        versionName = "1.0.8"
     }
 
     signingConfigs {

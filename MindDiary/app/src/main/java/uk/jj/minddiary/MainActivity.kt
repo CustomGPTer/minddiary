@@ -65,7 +65,6 @@ class MainActivity : FragmentActivity() {
     private val openDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         val job = openJob; openJob = null
         if (uri == null) return@registerForActivityResult
-        if (job == null) { say("Please choose the file again."); return@registerForActivityResult }
         Thread {
             // A file far bigger than any backup is not read into memory at all.
             val bytes = runCatching {
@@ -79,7 +78,12 @@ class MainActivity : FragmentActivity() {
                     out.toByteArray()
                 }
             }.getOrNull()
-            runOnUiThread { job(bytes) }
+            runOnUiThread {
+                if (job != null) job(bytes)
+                // Picked just as Android closed the app: the page that restores it opens with it.
+                else if (bytes != null && (application as MindDiaryApp).store.settings.value.onboarded) { nav.restoring = bytes; if (nav.top != uk.jj.minddiary.ui.Route.Backup) nav.go(uk.jj.minddiary.ui.Route.Backup) }
+                else say("That file couldn't be read. Please choose it again.")
+            }
         }.start()
     }
 
@@ -91,7 +95,7 @@ class MainActivity : FragmentActivity() {
         private var openJob: ((ByteArray?) -> Unit)? = null
     }
 
-    private val platform = object : Platform {
+    private val platform: Platform = object : Platform {
         override fun saveDocument(name: String, mime: String, make: () -> ByteArray, onDone: (Boolean) -> Unit) {
             saveJob = make to onDone
             runCatching { createDoc.launch(name) }.onFailure { saveJob = null; onDone(false) }

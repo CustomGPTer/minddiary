@@ -87,6 +87,7 @@ class Rev5OutsideTest {
 @Config(qualifiers = "w411dp-h2400dp-xhdpi", sdk = [30, 35])
 class Rev5InsideTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @org.junit.Before fun quick() = quickTaps(0)
     private val now = NOW
 
     private fun show(s: Store, nav: Nav = Nav(), phone: Platform = Phone(now), gate: LockGate = LockGate()) {

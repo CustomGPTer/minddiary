@@ -29,6 +29,7 @@ import java.nio.file.Files
 @Config(qualifiers = "w411dp-h891dp-xxhdpi", sdk = [35])
 class FaultsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @org.junit.Before fun quick() = quickTaps(0)
     private val now = java.time.LocalDate.now().atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val pl = FakePlatform(now); private val nav = Nav(); private val gate = LockGate()
     private val s = Store(File(Files.createTempDirectory("fa").toFile(), "minddiary.dat"), PlainSealer()).also { it.updateSettings { x -> x.copy(onboarded = true, reduceMotion = true, theme = ThemeMode.LIGHT) } }

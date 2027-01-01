@@ -245,6 +245,7 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
     var supportedFor by rememberDraft("supportedFor") { mutableStateOf<Int?>(null) }
     val total = 9 + 1 + 7
     fun answer(v: Int) {
+        Taps.moved()
         forward = true
         when {
             step < 9 -> {
@@ -284,7 +285,7 @@ fun QuestionsFlow(store: Store, platform: Platform, nav: Nav) {
                 val d = if (forward) 1 else -1
                 if (reduceMotion) fadeIn(tween(120)) togetherWith fadeOut(tween(80)) else (slideInHorizontally(tween(320)) { d * it / 5 } + fadeIn(tween(280))) togetherWith (slideOutHorizontally(tween(220)) { -d * it / 5 } + fadeOut(tween(160)))
             }, modifier = Modifier.weight(1f), label = "q") { st ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 22.dp, vertical = 18.dp)) {
                     val (question, options, chosen) = when {
                         st < 9 -> Triple(Measures.phq9[st], Measures.answers, phq.getOrNull(st))
                         st == 9 -> Triple(Measures.DIFFICULTY_Q, Measures.difficulty, difficulty)

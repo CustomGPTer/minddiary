@@ -121,7 +121,7 @@ fun DetailScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
         TopBar(e.kind.label, onBack = { nav.back() }) {
             IconButton(onClick = { nav.go(Route.Write(e.kind, editId = e.id)) }, modifier = Modifier.testTag("edit")) { Icon(Icons.Outlined.Edit, "Edit", tint = p.ink) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp)) {
             Text("${Dates.dayLabel(e.time, now)} at ${Dates.clock(e.time)}", style = Type.small, color = p.inkSoft)
             if (e.where.isNotEmpty()) { Gap(8.dp); ChipFlow { e.where.forEach { Pill(it) } } }
             if (e.situation.isNotBlank()) Section("Situation") { Text(e.situation, style = Type.body, color = p.ink) }
@@ -284,6 +284,7 @@ fun CheckScreen(store: Store, platform: Platform, nav: Nav, id: Long) {
                 val rated = happened || outcome == Outcome.BETTER
                 val latest = store.entries.value.firstOrNull { it.id == e.id } ?: e
                 store.saveEntry(latest.copy(prediction = pr.copy(outcome = outcome, actualBadness = if (rated) bad else null, coped = if (happened) coped else null, note = note.trim(), checkedAt = if (pr.checked) pr.checkedAt else platform.now())))
+                nav.listen(note)
                 if (pr.checked) nav.back() else done = true
             } else PrimaryButton("Done", Modifier.fillMaxWidth().testTag("done")) { nav.back() }
         }

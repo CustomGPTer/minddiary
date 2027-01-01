@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -114,6 +116,23 @@ fun CalmCard(
     )
 }
 
+/** How long, in milliseconds, a second tap counts as part of the first. Tests turn it off, as they tap faster than a person. */
+internal var tapGap = 350L
+
+/**
+ * A quick double tap does a thing once. A page can still be touched while it's closing, and the next one while it's opening,
+ * so without this the second tap would land on whatever had just come up, such as the next question.
+ */
+internal object Taps {
+    private var at = Long.MIN_VALUE / 2
+    private fun now() = System.nanoTime() / 1_000_000
+    /** Something has just opened, closed or been done. */
+    fun moved() { at = now() }
+    private val settling get() = now() - at in 0 until tapGap
+    /** Put round the whole app: while things are settling, touches go nowhere. */
+    val guard = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (settling) e.changes.forEach { it.consume() } } } }
+}
+
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, color: Color? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
@@ -123,7 +142,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
     val bg by animateColorAsState(if (enabled) (color ?: p.ink) else p.inset, label = "bg")
     Row(
         modifier.scale(s).heightIn(min = 58.dp).clip(CircleShape).background(bg)
-            .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = { Taps.moved(); onClick() })
             .padding(horizontal = 24.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -136,7 +155,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        modifier.heightIn(min = 54.dp).clip(CircleShape).border(1.5.dp, p.line, CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 6.dp),
+        modifier.heightIn(min = 54.dp).clip(CircleShape).border(1.5.dp, p.line, CircleShape).clickable(role = Role.Button, onClick = { Taps.moved(); onClick() }).padding(horizontal = 22.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = p.ink, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(8.dp)) }

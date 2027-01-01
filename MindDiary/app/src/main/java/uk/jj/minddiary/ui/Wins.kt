@@ -129,7 +129,7 @@ fun WinsScreen(store: Store, platform: Platform, nav: Nav) {
                 Field(text, { text = it.take(160) }, "Something I got through or did well", Modifier.weight(1f), single = true, tag = "win_text")
                 Spacer(Modifier.width(8.dp))
                 PrimaryButton("Add", Modifier.testTag("win_add"), enabled = text.isNotBlank()) {
-                    store.saveWin(Win(store.nextId(), platform.now(), text.trim())); text = ""
+                    store.saveWin(Win(store.nextId(), platform.now(), text.trim())); nav.listen(text); text = ""
                 }
             }
             if (shown.isEmpty()) {

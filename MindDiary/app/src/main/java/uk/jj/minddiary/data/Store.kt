@@ -29,9 +29,11 @@ interface Sealer {
 class KeystoreSealer : Sealer {
     private val alias = "minddiary_data_key"
 
-    private fun key(): SecretKey {
+    /** Opening never makes a key: a new one would take the place of the one that opens the diary, for good. */
+    private fun key(make: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        if (!make || ks.containsAlias(alias)) throw java.security.UnrecoverableKeyException()
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -45,7 +47,7 @@ class KeystoreSealer : Sealer {
 
     override fun seal(plain: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, key())
+        c.init(Cipher.ENCRYPT_MODE, key(make = true))
         val iv = c.iv
         return byteArrayOf(iv.size.toByte()) + iv + c.doFinal(plain)
     }
@@ -54,7 +56,7 @@ class KeystoreSealer : Sealer {
         val n = sealed[0].toInt()
         val iv = sealed.copyOfRange(1, 1 + n)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        c.init(Cipher.DECRYPT_MODE, key(make = false), GCMParameterSpec(128, iv))
         return c.doFinal(sealed, 1 + n, sealed.size - 1 - n)
     }
 }
@@ -89,6 +91,9 @@ class Store(private val file: File, private val sealer: Sealer?) {
 
     init { load() }
 
+    /** Copies of this same file, kept because it couldn't be opened. */
+    private fun copies(raw: ByteArray) = file.parentFile?.listFiles().orEmpty().filter { it.name.startsWith(file.name + ".unreadable-") && it.length() == raw.size.toLong() && it.readBytes().contentEquals(raw) }
+
     private fun load() {
         if (!file.exists()) {
             // A write cut short before its last step leaves the previous good file aside: use it.
@@ -104,14 +109,15 @@ class Store(private val file: File, private val sealer: Sealer?) {
             }
             loadFrom(JSONObject(String(body, Charsets.UTF_8)))
             _openFailed.value = false
+            // It opened, so a copy kept while it wouldn't isn't needed.
+            runCatching { copies(raw).forEach { it.delete() } }
         }.onFailure {
             // An existing diary that cannot be read right now is not a new diary: say so, write nothing,
-            // and keep a copy of the file so nothing is lost whatever happens next.
+            // and keep one copy of the file so nothing is lost whatever happens next.
             _openFailed.value = true
             // One copy is enough: trying again doesn't make another of the same file.
             runCatching {
-                val copies = file.parentFile?.listFiles().orEmpty().filter { it.name.startsWith(file.name + ".unreadable-") && it.length() == file.length() }
-                if (copies.none { it.readBytes().contentEquals(file.readBytes()) }) file.copyTo(File(file.parentFile, file.name + ".unreadable-" + System.currentTimeMillis()))
+                if (copies(file.readBytes()).isEmpty()) file.copyTo(File(file.parentFile, file.name + ".unreadable-" + System.currentTimeMillis()))
             }
         }
     }
@@ -171,7 +177,7 @@ class Store(private val file: File, private val sealer: Sealer?) {
         val here = _settings.value
         if (runCatching { loadFrom(o) }.isFailure) { loadFrom(JSONObject(String(before, Charsets.UTF_8))); return false }
         _settings.update { it.copy(onboarded = true, lockEnabled = here.lockEnabled, lockBiometric = here.lockBiometric, pinHash = here.pinHash, pinSalt = here.pinSalt,
-            pinLength = here.pinLength, launcherIcon = here.launcherIcon, launcherName = here.launcherName, reminders = here.reminders, screenPrivacy = here.screenPrivacy) }
+            pinLength = here.pinLength, launcherIcon = here.launcherIcon, launcherName = here.launcherName, appTitle = here.appTitle, reminders = here.reminders, screenPrivacy = here.screenPrivacy) }
         undoBytes = before
         persist()
         return true

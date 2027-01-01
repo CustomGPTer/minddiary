@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -341,7 +341,7 @@ fun WriteFlow(store: Store, platform: Platform, nav: Nav, kind: Kind, editId: Lo
         onDismissRequest = { confirmLeave = false }, containerColor = p.surface,
         title = { Text("Leave without saving?", style = Type.heading, color = p.ink) },
         text = { Text(if (existing == null) "What you've written so far won't be kept." else "Your changes to this entry won't be kept.", style = Type.body, color = p.inkSoft) },
-        confirmButton = { TextButtonCalm("Leave", color = p.danger) { confirmLeave = false; nav.back() } },
+        confirmButton = { TextButtonCalm("Leave", color = p.danger) { confirmLeave = false; checkCrisis(); nav.back() } },
         dismissButton = { TextButtonCalm("Keep writing", color = p.ink) { confirmLeave = false } },
     )
 }

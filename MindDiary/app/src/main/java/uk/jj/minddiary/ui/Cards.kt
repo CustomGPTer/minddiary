@@ -171,6 +171,7 @@ fun CardsScreen(store: Store, platform: Platform, nav: Nav) {
                             PrimaryButton("Save card", Modifier.testTag("card_save"), enabled = text.isNotBlank()) {
                                 val e = editing
                                 if (e != null) store.saveCard(e.copy(text = text.trim())) else store.saveCard(Card(store.nextId(), text.trim(), platform.now()))
+                                nav.listen(text)
                                 shut()
                             }
                         }

@@ -179,12 +179,16 @@ open class Nav {
     /** The support card, shown straight away when crisis words are written. */
     var support by mutableStateOf(false)
     val top get() = stack.last()
-    open fun go(r: Route) { stack.add(r) }
-    open fun replace(r: Route) { discard(top); stack.removeAt(stack.lastIndex); stack.add(r) }
-    open fun back(): Boolean = if (stack.size > 1) { discard(top); stack.removeAt(stack.lastIndex); true } else if (tab != 0) { tab = 0; true } else false
+    /** Brings up the support card if what's been written sounds like a crisis, whichever page it was on. */
+    fun listen(vararg words: String) { if (uk.jj.minddiary.logic.CrisisPhrases.matches(words.joinToString("\n"))) support = true }
+    /** A backup picked just as Android closed the app, waiting for the page that restores it. */
+    var restoring by mutableStateOf<ByteArray?>(null)
+    open fun go(r: Route) { Taps.moved(); stack.add(r) }
+    open fun replace(r: Route) { Taps.moved(); discard(top); stack.removeAt(stack.lastIndex); stack.add(r) }
+    open fun back(): Boolean = if (stack.size > 1) { Taps.moved(); discard(top); stack.removeAt(stack.lastIndex); true } else if (tab != 0) { tab = 0; true } else false
     /** Goes back only if this screen is still the one showing. A screen that is fading out after its own data went away must not go back twice. */
     fun backFrom(r: Route) { if (top == r) back() }
-    open fun home() { drafts.clear(); while (stack.size > 1) stack.removeAt(stack.lastIndex); tab = 0 }
+    open fun home() { if (stack.size > 1) Taps.moved(); drafts.clear(); while (stack.size > 1) stack.removeAt(stack.lastIndex); tab = 0 }
 }
 
 class LockGate { var locked by mutableStateOf(false) }
@@ -210,7 +214,12 @@ fun MindDiaryRoot(
         // replacing it, so a half-written entry, questionnaire or report choice is still there afterwards.
         var opened by remember { mutableStateOf(false) }
         if (!locked && !splash && settings.onboarded) opened = true
-        Box(Modifier.fillMaxSize().background(p.bg)) {
+        // The clock and battery at the top, and the phone's own buttons, suit the app's theme rather than the phone's.
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !p.dark; isAppearanceLightNavigationBars = !p.dark } }
+        }
+        Box(Modifier.fillMaxSize().then(Taps.guard).background(p.bg)) {
             when {
                 openFailed -> OpenFailedScreen(store)
                 splash -> OpeningScreen(settings.appTitle) { splash = false }
@@ -313,7 +322,7 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, i
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.clip(CircleShape).background(if (selected) p.accentSoft else p.surface).padding(horizontal = 18.dp, vertical = 4.dp)) {
-            Icon(if (selected) selectedIcon else icon, label, tint = if (selected) p.accent else p.inkSoft, modifier = Modifier.size(24.dp))
+            Icon(if (selected) selectedIcon else icon, null, tint = if (selected) p.accent else p.inkSoft, modifier = Modifier.size(24.dp))
         }
         val size = Type.small.fontSize * 0.9f
         Text(label, style = Type.small.copy(fontSize = size), color = if (selected) p.ink else p.inkSoft, maxLines = 1, softWrap = false, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = size * 0.5f, maxFontSize = size, stepSize = size * 0.02f))

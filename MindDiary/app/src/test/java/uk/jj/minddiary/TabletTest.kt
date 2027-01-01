@@ -50,11 +50,11 @@ class TabletTest {
         val a = open(); (MainActivity::class.java.getDeclaredField(what).apply { isAccessible = true }.get(a) as ActivityResultLauncher<Any?>).launch(start)
         // Nothing is waiting for it, as when Android closed the app meanwhile.
         shadowOf(a).receiveResult(shadowOf(a).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(Uri.parse("content://files/1")))
-        shadowOf(android.os.Looper.getMainLooper()).idle(); return ShadowToast.getTextOfLatestToast()
+        repeat(40) { if (ShadowToast.getLatestToast() == null) { Thread.sleep(25); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) } }; return ShadowToast.getTextOfLatestToast()
     }
 
     @Test fun aFileThatCouldntBeSavedIsntPassedOffAsSaved() { assertEquals("That wasn't saved. Please try again.", picked("createDoc", "backup.dat")) }
-    @Test fun aFilePickedForNobodyIsAskedForAgain() { assertEquals("Please choose the file again.", picked("openDoc", arrayOf("*/*"))) }
+    @Test fun aFilePickedForNobodyThatCantBeReadIsAskedForAgain() { assertEquals("That file couldn't be read. Please choose it again.", picked("openDoc", arrayOf("*/*"))) }
 
     private object Plain : uk.jj.minddiary.data.Sealer {
         override fun seal(plain: ByteArray) = plain

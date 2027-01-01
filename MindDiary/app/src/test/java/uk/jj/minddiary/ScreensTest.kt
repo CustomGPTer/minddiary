@@ -58,6 +58,7 @@ class FakePlatform(var clock: Long) : Platform {
 @Config(qualifiers = "w411dp-h891dp-xxhdpi", sdk = [35])
 class ScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @org.junit.Before fun quick() = quickTaps(0)
 
     private val out = "build/shots"
     private val now = java.time.LocalDate.now().atTime(19, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

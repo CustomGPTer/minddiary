@@ -198,6 +198,7 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Save", Modifier.weight(1f), icon = Icons.Outlined.Download) {
+                nav.listen(questions)
                 if (!busy) { busy = true; scope.launch {
                     val b = makePdf(); busy = false
                     if (b == null) platform.toast("The report couldn't be made. Please try again.")
@@ -205,6 +206,7 @@ fun ReportScreen(store: Store, platform: Platform, nav: Nav) {
                 } }
             }
             PrimaryButton("Share", Modifier.weight(1f).testTag("share_report"), icon = Icons.Outlined.Share, enabled = !busy) {
+                nav.listen(questions)
                 busy = true; scope.launch {
                     val b = makePdf(); busy = false
                     if (b == null) platform.toast("The report couldn't be made. Please try again.") else { made = questions.trim(); platform.share(fileName(), "application/pdf", b, "Diary summary") }
@@ -241,6 +243,13 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
     var restoreMsg by rememberDraft("restoreMsg") { mutableStateOf<String?>(null) }
     var undo by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
+    fun chosen(b: ByteArray?) = when {
+        b == null -> restoreMsg = "That file couldn't be read, or it's far too large to be a backup."
+        !BackupCrypto.isBackup(b) -> restoreMsg = "That file isn't a backup from this app."
+        else -> { picked = b; restoreMsg = null }
+    }
+    // One that was picked just as Android closed the app.
+    LaunchedEffect(nav.restoring) { nav.restoring?.let { nav.restoring = null; chosen(it) } }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Backup and restore", onBack = { nav.back() })
@@ -318,13 +327,7 @@ fun BackupScreen(store: Store, platform: Platform, nav: Nav) {
                         }
                     }
                     else -> SecondaryButton("Choose a backup file", Modifier.fillMaxWidth().testTag("rs_pick")) {
-                        platform.openDocument { b ->
-                            when {
-                                b == null -> restoreMsg = "That file couldn't be read, or it's far too large to be a backup."
-                                !BackupCrypto.isBackup(b) -> restoreMsg = "That file isn't a backup from this app."
-                                else -> { picked = b; restoreMsg = null }
-                            }
-                        }
+                        platform.openDocument { b -> chosen(b) }
                     }
                 }
                 restoreMsg?.let { Gap(8.dp); Text(it, style = Type.smallMedium, color = if (it == "Restored." || it.startsWith("Put back")) p.low else p.danger) }

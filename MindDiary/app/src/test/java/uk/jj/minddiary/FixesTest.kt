@@ -29,6 +29,7 @@ import java.nio.file.Files
 @Config(qualifiers = "w411dp-h891dp-xxhdpi", sdk = [35])
 class FixesTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @org.junit.Before fun quick() = quickTaps(0)
     private val now = java.time.LocalDate.now().atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val pl = FakePlatform(now); private val dir = Files.createTempDirectory("fx").toFile(); private val gate = LockGate()
     private class Shift : Sealer { override fun seal(plain: ByteArray) = plain.map { (it + 1).toByte() }.toByteArray(); override fun open(sealed: ByteArray) = sealed.map { (it - 1).toByte() }.toByteArray() }

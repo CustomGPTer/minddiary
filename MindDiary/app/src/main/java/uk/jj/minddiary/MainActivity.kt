@@ -43,7 +43,8 @@ class MainActivity : FragmentActivity() {
     private val createDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val job = saveJob; saveJob = null
         // Choosing nothing is not a failure: nothing is said.
-        if (uri == null || job == null) return@registerForActivityResult
+        if (uri == null) return@registerForActivityResult
+        if (job == null) { lostFile(uri); return@registerForActivityResult }
         Thread {
             val ok = runCatching {
                 val bytes = job.first()
@@ -56,12 +57,15 @@ class MainActivity : FragmentActivity() {
                 }
                 back == bytes.size.toLong()
             }.getOrDefault(false)
+            // Don't leave an empty or half-written file behind.
+            if (!ok) runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
             runOnUiThread { job.second(ok) }
         }.start()
     }
     private val openDoc = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         val job = openJob; openJob = null
         if (uri == null) return@registerForActivityResult
+        if (job == null) { say("Please choose the file again."); return@registerForActivityResult }
         Thread {
             // A file far bigger than any backup is not read into memory at all.
             val bytes = runCatching {
@@ -75,7 +79,7 @@ class MainActivity : FragmentActivity() {
                     out.toByteArray()
                 }
             }.getOrNull()
-            runOnUiThread { job?.invoke(bytes) }
+            runOnUiThread { job(bytes) }
         }.start()
     }
 
@@ -114,7 +118,7 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
-        override fun toast(text: String) = android.widget.Toast.makeText(this@MainActivity, text, android.widget.Toast.LENGTH_LONG).show()
+        override fun toast(text: String) = say(text)
         override fun clearShared() { runCatching { java.io.File(cacheDir, "shared").listFiles()?.forEach { it.delete() } } }
         override fun share(name: String, mime: String, bytes: ByteArray, subject: String) {
             runCatching {
@@ -142,8 +146,23 @@ class MainActivity : FragmentActivity() {
         override val versionName: String = BuildConfig.VERSION_NAME
     }
 
+    private fun say(text: String) { android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show() }
+
+    /**
+     * Android can close the app while a place is being picked, and what was going to be saved goes with it. The empty file the
+     * picker made is taken away again, but never one that already had something in it, and the person is told.
+     */
+    private fun lostFile(uri: Uri) {
+        Thread {
+            val size = runCatching { contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull()
+            if (size == 0L) runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+        }.start()
+        say("That wasn't saved. Please try again.")
+    }
+
     private fun launch(i: Intent) {
-        try { startActivity(i) } catch (_: ActivityNotFoundException) { }
+        // A tablet may have nothing to ring with, or no browser. Saying so is better than a button that does nothing.
+        try { startActivity(i) } catch (_: ActivityNotFoundException) { say("There's no app on this device that can do that.") }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -217,5 +236,7 @@ class MainActivity : FragmentActivity() {
 /** The country the phone is in: from the network, then the SIM, then its own settings. Needs no permission. */
 fun country(c: android.content.Context): String {
     val tm = c.getSystemService(android.telephony.TelephonyManager::class.java)
-    return listOf(tm?.networkCountryIso, tm?.simCountryIso, c.resources.configuration.locales[0]?.country).firstOrNull { !it.isNullOrBlank() }?.uppercase(java.util.Locale.ROOT) ?: ""
+    // A device with no mobile radio, such as a Wi-Fi tablet, refuses to answer rather than saying nothing, so each is asked with care.
+    return listOf({ tm?.networkCountryIso }, { tm?.simCountryIso }, { c.resources.configuration.locales[0]?.country })
+        .firstNotNullOfOrNull { ask -> runCatching { ask() }.getOrNull()?.takeIf { it.isNotBlank() } }?.uppercase(java.util.Locale.ROOT) ?: ""
 }

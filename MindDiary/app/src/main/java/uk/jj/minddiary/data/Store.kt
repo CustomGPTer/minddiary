@@ -63,6 +63,7 @@ class KeystoreSealer : Sealer {
 class Store(private val file: File, private val sealer: Sealer?) {
 
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "minddiary-store").apply { isDaemon = true } }
+    private val order = Any()
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     private val _moods = MutableStateFlow<List<Mood>>(emptyList())
@@ -225,12 +226,15 @@ class Store(private val file: File, private val sealer: Sealer?) {
     private fun persist() {
         // A diary that could not be opened is never written over.
         if (_openFailed.value) { lastWriteOk = false; _writeFailed.value = true; return }
-        val bytes = snapshot()
-        _revision.value = _revision.value + 1
-        io.execute {
-            val ok = writeNow(bytes)
-            lastWriteOk = ok
-            _writeFailed.value = !ok
+        // Copied and put in line in one go: a reminder can be saving from another thread, and an older copy must never be written last.
+        synchronized(order) {
+            val bytes = snapshot()
+            _revision.value = _revision.value + 1
+            io.execute {
+                val ok = writeNow(bytes)
+                lastWriteOk = ok
+                _writeFailed.value = !ok
+            }
         }
     }
 
